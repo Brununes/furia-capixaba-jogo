@@ -1087,6 +1087,10 @@ function toonPatch(shader) {
       if ( fk > 0.0 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, clarao / fk * ( 0.42 + 0.75 * dot( gl_FragColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), min( 0.85, fk * 1.1 ) );
       float px = ( ndv - 0.10 ) / max( fwidth( ndv ), 0.0001 );
       float traco = ( 1.0 - smoothstep( uTraco - 0.8, uTraco + 0.4, px ) ) * ( 1.0 - smoothstep( 0.30, 0.42, ndv ) );
+      // só onde a face está mesmo de lado para a câmera: na junta dobrada (cotovelo, joelho) a normal suave vira no meio
+      // do braço e o traço riscava um anel preto por cima da pele
+      vec3 face = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) + vec3( 1e-9 ) );
+      traco *= 1.0 - smoothstep( 0.3, 0.42, abs( dot( face, normalize( vViewPosition ) ) ) );
       gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.07, 0.045, 0.04 ) + gl_FragColor.rgb * 0.08, traco );
     }
     #include <tonemapping_fragment>`);
@@ -3603,7 +3607,7 @@ function qDentroManga(manga, k, t, dx, dy, dz) {
 function qCorte(id, d) {
   const descalco = !d.sapato || d.sapato === d.pele;
   const chave = id + JSON.stringify([d.semCamisa, d.manga, d.mangaAte, d.mangaLonga, d.short, d.shortAte, !!d.meiao, !!d.luva, !!d.luvaLonga, !!d.luvaF,
-    !!d.paleto, !!d.colete, !!d.gravata, d.golaAlta, !!d.gola, !!d.avental, !!d.listraLado, !!d.listraManga, !!d.saia, d.saia && d.fenda, descalco, !!d.macacao, d.meiaoDe, !!d.debrum, d.saiaAte, !!d.bota, d.botaDe, d.estilo === 'lenco' ? 1 : d.estilo === 'bandana' ? 2 : Q_PUXADO.has(d.estilo) ? 3 : d.estilo === 'moicano' ? 4 + (d.crista || 1) : 0, d.calcaLarga, d.debrumSo, !!d.sapatilha, Q_UV_ESTAMPA[d.estampaCalca] || 0, Q_UV_ESTAMPA[d.estampaCamisa] || 0, !!d.camisaSolta, !!d.regata, !!d.golaAberta, d.estilo === 'moicano' && !!d.laterais, !!d.camisetaDentro, d.barrigao || 0, d.estilo === 'turbante', d.roupaQ || 0, d.roupaQ && d.modeloCamisa, d.roupaQ && d.modeloCalca, d.roupaQ && d.modeloSapato, !!d.chinelo, d.massaQ || 0, !!d.bandagem, qBioChave(d)]);   // lenço (com volume), bandana (justa), coque (cabelo pintado)
+    !!d.paleto, !!d.colete, !!d.gravata, d.golaAlta, !!d.gola, !!d.avental, !!d.listraLado, !!d.listraManga, !!d.saia, d.saia && d.fenda, descalco, !!d.macacao, d.meiaoDe, !!d.debrum, d.saiaAte, !!d.bota, d.botaDe, d.estilo === 'lenco' ? 1 : d.estilo === 'bandana' ? 2 : Q_PUXADO.has(d.estilo) ? 3 : d.estilo === 'moicano' ? 4 + (d.crista || 1) : 0, d.calcaLarga, d.debrumSo, !!d.sapatilha, Q_UV_ESTAMPA[d.estampaCalca] || 0, Q_UV_ESTAMPA[d.estampaCamisa] || 0, !!d.camisaSolta, !!d.regata, !!d.golaAberta, d.estilo === 'moicano' && !!d.laterais, !!d.camisetaDentro, d.barrigao || 0, d.estilo === 'turbante', d.roupaQ || 0, !!d.cos, d.roupaQ && d.modeloCamisa, d.roupaQ && d.modeloCalca, d.roupaQ && d.modeloSapato, !!d.chinelo, d.massaQ || 0, !!d.bandagem, qBioChave(d)]);   // lenço (com volume), bandana (justa), coque (cabelo pintado)
   QX.cortes = QX.cortes || new Map();
   if (QX.cortes.has(chave)) return QX.cortes.get(chave);
   const { geo } = QX.geo[id].find(x => x.m.papel === 'corpo'), med = QX.med[id];
@@ -3634,16 +3638,20 @@ function qCorte(id, d) {
       // de peso da cena passava do limite); no decote, na cava e na barra a pele continua
       // onde a peça moderna não chega mas o visual pede camisa (a cintura entre a camiseta e a calça, atrás do ombro), fica
       // a camisa em geometria, na mesma cor: antes ficava pele, um vão com dentes
-      const coberto = qCoberto(rr === 'calca' ? cob.calca : cob.camisa, x, y, z, N[i * 3] / 127, N[i * 3 + 1] / 127, N[i * 3 + 2] / 127, k)
+      const coberto = !(d.cos && cob.calcaM && y > med.cintura - 0.02) && qCoberto(rr === 'calca' ? cob.calca : cob.camisa, x, y, z, N[i * 3] / 127, N[i * 3 + 1] / 127, N[i * 3 + 2] / 127, k)
         || (rr !== 'calca' && qDentroManga(cob.manga, k, t, x - (a.x + sx * t), y - (a.y + sy * t), z - (a.z + sz * t)));
       // (só nas partes do corpo que a peça cobre: a regata não ganha manga da casca)
-      rr = coberto ? 'oculto' : (rr === 'camisa' && cob.camisaM && cob.camisa.userData.partes && cob.camisa.userData.partes.has(qParte(k))) || (rr === 'calca' && cob.calcaM && !/^calf_/.test(nomes[k])) ? rr : 'pele';   // (na canela, abaixo da calça moderna, pele: corsário, saia)
+      // a barra da camiseta por dentro da calça modelada some: em pano rente à pele ela furava a cintura do jeans
+      const porDentro = rr === 'camisa' && cob.calcaM && qCoberto(cob.calca, x, y, z, N[i * 3] / 127, N[i * 3 + 1] / 127, N[i * 3 + 2] / 127, k);
+      // tornozelo entre a barra da calça comprida e o calçado fechado: meia, não pele
+      const tornozelo = rr === 'calca' && cob.calcaM && cob.pes && !cob.chinelo && t > 0.72 && /^calf_/.test(nomes[k]), deBota = tornozelo && cob.pes.userData.fonte.modelo === 'bota', meia = tornozelo && !deBota;   // (na bota, o cano justo já cobre: a pele sai)
+      rr = coberto || porDentro || deBota ? 'oculto' : meia ? 'meiao' : (rr === 'camisa' && cob.camisaM && cob.camisa.userData.partes && cob.camisa.userData.partes.has(qParte(k))) || (rr === 'calca' && cob.calcaM && !/^calf_/.test(nomes[k])) ? rr : 'pele';   // (na canela, abaixo da calça moderna, pele: corsário, saia)
     }
     // peça moderna: vem no comprimento dela (manga comprida do moletom, regata, bermuda...): a pele que ela cobre sai,
     // qualquer que seja a região (menos cabeça, mãos e pés)
     else if (cob && rr === 'pele' && (cob.camisaM || cob.calcaM || cob.pes) && !/^(Head|neck|hand_|index|middle|ring|pinky|thumb|foot|ball)/.test(nomes[k])) {
       const nx2 = N[i * 3] / 127, ny2 = N[i * 3 + 1] / 127, nz2 = N[i * 3 + 2] / 127;
-      if ((cob.camisaM && (qCoberto(cob.camisa, x, y, z, nx2, ny2, nz2, k) || qDentroManga(cob.manga, k, t, x - (a.x + sx * t), y - (a.y + sy * t), z - (a.z + sz * t)))) || (cob.calcaM && qCoberto(cob.calca, x, y, z, nx2, ny2, nz2, k))
+      if ((cob.camisaM && (qCoberto(cob.camisa, x, y, z, nx2, ny2, nz2, k) || qDentroManga(cob.manga, k, t, x - (a.x + sx * t), y - (a.y + sy * t), z - (a.z + sz * t)))) || (cob.calcaM && !(d.cos && y > med.cintura - 0.02) && qCoberto(cob.calca, x, y, z, nx2, ny2, nz2, k))
         || (cob.pes && !cob.chinelo && qCoberto(cob.pes, x, y, z, nx2, ny2, nz2, k))) rr = 'oculto';
     }
     if (cob && cob.chinelo && rr === 'sapato') rr = 'pele';
@@ -3657,6 +3665,9 @@ function qCorte(id, d) {
     for (let passo = 0; passo < 3; passo++) { const borda = new Uint8Array(nv);
       for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2]; if (reg[a] !== iO || reg[b] !== iO || reg[c] !== iO) borda[chaveV[a]] = borda[chaveV[b]] = borda[chaveV[c]] = 1; }
       for (let i = 0; i < nv; i++) if (reg[i] === iO && borda[chaveV[i]] && P[i * 3 + 1] > med.pescoco - 0.2) reg[i] = iC; }
+    // corpo forte: o trapézio furava a regata em cacos em volta da gola. Abaixo da base do pescoço vai pano rente à pele, e a
+    // gola sai redonda
+    if (d.massaQ) for (let i = 0; i < nv; i++) if ((reg[i] === 0 || reg[i] === iO) && P[i * 3 + 1] < med.pescoco - 0.02 && /^(spine_|clavicle_|neck)/.test(nomes[dom[i]])) reg[i] = iC;
   }
   const regTri = new Uint8Array(I.length / 3);
   for (let t = 0; t < I.length; t += 3) { const a = reg[I[t]], b = reg[I[t + 1]], c = reg[I[t + 2]]; regTri[t / 3] = a === b || a === c ? a : b; }
@@ -3664,6 +3675,7 @@ function qCorte(id, d) {
   const iThigh = /^thigh_/, iCalf = /^calf_/, iUp = /^upperarm_/, iTronco = /^(pelvis|spine_0[12])/, iClav = /^clavicle_/;
   const folga = (r, v) => { const n = nomes[dom[v]], t = tv[v]; let f = Q_FOLGA[Q_REG[r]] || 0.012;
     if (cob && ((cob.camisaM && Q_REG[r] === 'camisa') || (cob.calcaM && Q_REG[r] === 'calca'))) return 0.004;   // sob a camisa modelada: só tapa os vãos, rente à pele (senão aparecia por cima dela)
+    if (Q_REG[r] === 'meiao' && cob && cob.calcaM && !d.meiao) return 0.003;   // meia fina entre a barra da calça e o calçado
     if (iThigh.test(n)) f += (d.short && !d.macacao ? 0.02 : 0.006) * t; else if (iCalf.test(n)) f += (Q_REG[r] === 'bota' ? 0.003 : 0.01) * t;   // cano da bota justo até o pé
     else if (iUp.test(n) && (d.mangaAte || 1) < 1) f += 0.014 * t / (d.mangaAte || 1);
     else if (iTronco.test(n) && !d.macacao && P[v * 3 + 1] > med.cintura) f += 0.008 * clamp((med.cintura + 0.22 - P[v * 3 + 1]) / 0.22, 0, 1);
@@ -3930,7 +3942,7 @@ function qTexturaOlhoFechado(pele) {
 // cor e estampa de cada peça
 function qCorPeca(d, peca) {
   return { camisa: [d.camisa, d.estampaCamisa], calca: [d.calca, d.estampaCalca], paleto: [d.paleto], colete: [d.colete], gravata: [d.gravata],
-    gola: [d.gola], debrum: [d.debrum], meiao: [d.meiao], bota: [d.sapato], lenco: [d.estilo === 'bandana' ? d.faixaCabeca || '#e84393' : d.estilo === 'turbante' ? d.corTurbante || '#f2efe6' : d.corLenco || '#ff9f43'], cabelo: [d.cabelo || '#1a1410'], luva: [d.luvaLonga || d.luva || d.luvaF], avental: [d.avental, d.estampaAvental], listra: [d.listraLado || d.listraManga],
+    gola: [d.gola], debrum: [d.debrum], meiao: [d.meiao || (d.modeloSapato === 'tenis' ? '#d9d6cd' : '#2b2b30')], bota: [d.sapato], lenco: [d.estilo === 'bandana' ? d.faixaCabeca || '#e84393' : d.estilo === 'turbante' ? d.corTurbante || '#f2efe6' : d.corLenco || '#ff9f43'], cabelo: [d.cabelo || '#1a1410'], luva: [d.luvaLonga || d.luva || d.luvaF], avental: [d.avental, d.estampaAvental], listra: [d.listraLado || d.listraManga],
     lapela: d.paleto || d.colete ? ['#' + new THREE.Color(d.paleto || d.colete).multiplyScalar(0.72).getHexString()] : [d.camisa, d.estampaCamisa], camiseta: [d.camisetaDentro] }[peca] || ['#888888'];   // gola aberta: lapela do pano da camisa
 }
 // roupa modelada (pacote Outfits da Quaternius, visual.roupaQ): a camisa e a calça de verdade, com volume, dobras e costuras,
@@ -4053,7 +4065,7 @@ function qVestir(id, d, peca) {
   const fonte = qFonte(id, d, peca); if (!fonte) return null;
   const modelo = fonte.modelo;
   const chave = fonte.geo + JSON.stringify([d.semCamisa, d.manga, d.mangaAte, d.mangaLonga, d.short, d.shortAte, d.regata, d.macacao, d.golaAberta, d.camisetaDentro,
-    d.saia, d.saiaAte, d.luva, d.luvaLonga, d.bota, d.botaDe, d.meiao, d.meiaoDe, d.paleto, d.colete, d.golaAlta, d.avental, d.gravata, d.camisaSolta, d.listraLado, d.calca === d.pele, modelo, d.barrigao || 0, d.massaQ || 0, qBioChave(d)]);
+    d.saia, d.saiaAte, d.luva, d.luvaLonga, d.bota, d.botaDe, d.meiao, d.meiaoDe, d.paleto, d.colete, d.golaAlta, d.avental, d.gravata, d.camisaSolta, d.listraLado, d.calca === d.pele, !!d.cos, modelo, d.barrigao || 0, d.massaQ || 0, qBioChave(d)]);
   QX.vestir = QX.vestir || new Map(); if (QX.vestir.has(chave)) return QX.vestir.get(chave);
   const base = QX.geo[fonte.geo], med = QX.med[id], nomes = QUATERNIUS.ossos;
   const liso = !fonte.modular && peca === 'camisa' && modelo !== 'tunica';   // camiseta do camponês lisa: sem o relevo do cinto e das presilhas (qAplainar)
@@ -4073,6 +4085,21 @@ function qVestir(id, d, peca) {
       Pn[i * 3] = x + ex / rr * mv; Pn[i * 3 + 1] = y + ey / rr * mv; Pn[i * 3 + 2] = z + ez / rr * mv;
     }
   }
+  // regata: a alça e o alto do peito assentam no corpo (a alça da peça ficava no ar, como a de uma mochila, e deixava ver o cenário)
+  if (peca === 'camisa' && fonte.modular && modelo === 'regata') { const G = { i: -1 }, { BN } = qGradeCorpo(id); Pn = Pn || new Float32Array(P);
+    for (let v = 0; v < nv; v++) { const k = clamp((P[v * 3 + 1] - med.pescoco + 0.11) / 0.05, 0, 1); if (!k) continue;
+      const m = Math.max(0, qAtePele(id, P[v * 3], P[v * 3 + 1], P[v * 3 + 2], G) - 0.009) * k / 127; if (G.i < 0) continue;
+      for (let c = 0; c < 3; c++) Pn[v * 3 + c] -= BN[G.i * 3 + c] * m; } }
+  // cano da bota por dentro da calça comprida: rente à perna (solto, ele furava a barra do jeans por trás)
+  if (peca === 'pes' && id === 'm' && !d.short && !d.saia && fonte.modelo === 'bota') { const G = { i: -1 }, { BN } = qGradeCorpo(id); Pn = Pn || new Float32Array(P);
+    for (let v = 0; v < nv; v++) { const k = clamp((P[v * 3 + 1] - 0.12) / 0.04, 0, 1); if (!k) continue;
+      const m = Math.max(0, qAtePele(id, P[v * 3], P[v * 3 + 1], P[v * 3 + 2], G) - 0.004) * k / 127; if (G.i < 0) continue;
+      Pn[v * 3] -= BN[G.i * 3] * m; Pn[v * 3 + 1] = Math.min(Pn[v * 3 + 1], 0.2); Pn[v * 3 + 2] -= BN[G.i * 3 + 2] * m; } }
+  // cós por cima (cos): a cintura da peça termina dentro dele, rente à pele (atrás ela subia acima do cós e furava a faixa)
+  if (d.cos && peca === 'calca') { const G = { i: -1 }, { BN } = qGradeCorpo(id), topo = med.cintura - 0.008; Pn = Pn || new Float32Array(P);
+    for (let v = 0; v < nv; v++) { if (Pn[v * 3 + 1] < med.cintura - 0.06) continue; Pn[v * 3 + 1] = Math.min(Pn[v * 3 + 1], topo);
+      const dp = qAtePele(id, Pn[v * 3], Pn[v * 3 + 1], Pn[v * 3 + 2], G), m = (dp - 0.004) * clamp((Pn[v * 3 + 1] - med.cintura + 0.06) / 0.025, 0, 1) / 127; if (G.i < 0) continue;
+      Pn[v * 3] -= BN[G.i * 3] * m; Pn[v * 3 + 2] -= BN[G.i * 3 + 2] * m; } }
   // pança (barrigao): a peça deforma igual ao corpo (qBarrigao só depende da posição), senão a barriga atravessava o pano
   if (d.barrigao) { const r = qBarrigao({ attributes: { position: { array: Pn }, normal: { array: N } }, index: { array: I }, userData: { dominante: dom } }, med, d.barrigao); Pn = r.P; Nn = r.N; }
   // corpo mais forte (massaQ): a peça engrossa com o corpo (pesos dela = os da pele de baixo), senão o braço furava a manga
@@ -4164,13 +4191,44 @@ function qEstampaPatch(sh) {
     vec4 tA = mapTexelToLinear( texture2D( map, vEstP.zy * ${Q_ESTAMPA_ESC} ) ), tB = mapTexelToLinear( texture2D( map, vEstP.xz * ${Q_ESTAMPA_ESC} ) ), tC = mapTexelToLinear( texture2D( map, vEstP.xy * ${Q_ESTAMPA_ESC} ) );
     diffuseColor *= tA * wq.x + tB * wq.y + tC * wq.z;`);
 }
-// sola de outra cor no calçado modelado de material único (o tênis de mulher é todo de uma cor e parecia pantufa): a faixa
-// de baixo (altura de repouso até Q_SOLA_ALT) sai na cor uSola
-const Q_SOLA_ALT = '0.04';
-function qSolaPatch(sh) {
-  toonPatch.call(this, sh); sh.uniforms.uSola = { value: this.userData.corSola };
-  sh.vertexShader = 'varying float vSolaY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSolaY = position.y;');
-  sh.fragmentShader = 'uniform vec3 uSola;\nvarying float vSolaY;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  if ( vSolaY < ${Q_SOLA_ALT} ) diffuseColor.rgb = uSola;`);
+// calçado modelado: a malha é um bloco liso de uma ou duas cores (parecia pantufa). Os detalhes são pintados pela posição de
+// repouso, sem triângulo nem malha a mais: sola com a linha da costura, biqueira, lingueta com cadarço, faixa do lado e
+// reforço do calcanhar no tênis; cadarço até o cano e sola tratorada na bota e no coturno; salto e bico no sapato.
+// Todos os modelos têm o pé no mesmo lugar no repouso (z de -0,16 a 0,19; o meio do pé fica em uPe.x + uPe.y * z).
+const Q_CALCADO = { tenis: 1, bota: 2, coturno: 2, sapato: 3 };
+function qCalcadoPatch(sh) {
+  toonPatch.call(this, sh); const c = this.userData.calcado;
+  Object.assign(sh.uniforms, { uSola: { value: c.sola }, uDet: { value: c.det }, uCad: { value: c.cad }, uPe: { value: c.pe } });
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform vec3 uSola, uDet, uCad; uniform vec4 uPe;
+float cEntre( float v, float a, float b ) { float e = max( fwidth( v ), 0.0004 ); return smoothstep( a - e, a + e, v ) * ( 1.0 - smoothstep( b - e, b + e, v ) ); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+    {
+      float lado = abs( vRepouso.x ) - ( uPe.x + uPe.y * vRepouso.z ), y = vRepouso.y, z = vRepouso.z;
+      vec3 nR = abs( normalize( cross( dFdx( vRepouso ), dFdy( vRepouso ) ) + vec3( 1e-9 ) ) ), cor = diffuseColor.rgb;
+      float cima = 1.0 - smoothstep( 0.55, 0.75, nR.x ), ySola = uPe.z < 2.5 ? 0.034 : ( z < -0.055 ? 0.03 : 0.014 );
+      if ( uPe.w > 0.5 ) {
+        if ( uPe.z < 1.5 ) {
+          cor = mix( cor, uSola, cEntre( z - y * 0.5, 0.118, 1.0 ) );
+          cor = mix( cor, uDet, ( cEntre( z + y * 0.7, 0.012, 0.03 ) + cEntre( z + y * 0.7, 0.045, 0.063 ) ) * smoothstep( 0.028, 0.034, abs( lado ) ) * cEntre( y, 0.0, 0.082 ) );
+          cor = mix( cor, uDet, cEntre( z, -1.0, -0.118 ) * cEntre( y, 0.055, 1.0 ) );
+        } else cor *= 1.0 - 0.45 * cEntre( z - y * 0.35, uPe.z < 2.5 ? 0.098 : 0.092, uPe.z < 2.5 ? 0.106 : 0.098 );
+        float s = z - ( uPe.z < 2.5 && uPe.z > 1.5 ? y * 0.9 : 0.0 ), ini = uPe.z < 1.5 ? 0.012 : uPe.z < 2.5 ? -0.24 : 0.028, fim = uPe.z < 1.5 ? 0.098 : uPe.z < 2.5 ? 0.02 : 0.07;
+        float ling = cEntre( abs( lado ), -1.0, uPe.z < 2.5 ? 0.024 : 0.017 ) * cEntre( s, ini, fim ) * cima * step( 0.0, z ) * step( 0.045, y );
+        cor = mix( cor, cor * 0.62, ling );
+        cor = mix( cor, uCad, ling * ( 1.0 - smoothstep( 0.0052 - max( fwidth( s ), 0.0004 ), 0.0052 + max( fwidth( s ), 0.0004 ), abs( fract( s / 0.022 ) - 0.5 ) * 0.022 ) ) );
+      }
+      cor = mix( cor, uSola * ( uPe.z > 1.5 && uPe.z < 2.5 ? 1.0 - 0.4 * cEntre( mod( z, 0.03 ), 0.0, 0.011 ) * step( y, 0.02 ) : 1.0 ), 1.0 - step( ySola, y ) );
+      cor *= 1.0 - 0.6 * cEntre( y, ySola, ySola + 0.005 );
+      diffuseColor.rgb = cor;
+    }`);
+}
+// cores da pintura do calçado: sola, detalhe (faixa e calcanhar do tênis) e cadarço, sempre contrastando com o couro
+function qCoresCalcado(d, id, modelo, principal) {
+  const cor = new THREE.Color(d.sapato), claro = cor.r * 0.3 + cor.g * 0.59 + cor.b * 0.11 > 0.55, tenis = modelo === 'tenis';
+  return { sola: new THREE.Color(d.sola || (tenis ? claro ? '#8f8a7e' : '#f2f0ea' : '#1c1613')), det: new THREE.Color(d.faixaSapato || (claro ? '#4a5060' : '#f2f0ea')),
+    cad: new THREE.Color(tenis ? claro ? '#5c616c' : '#f2f0ea' : claro ? '#57524a' : modelo === 'sapato' ? cor.r + cor.g + cor.b < 0.6 ? '#6b6560' : '#0c0a0a' : '#b59a6a'),
+    pe: id === 'f' ? new THREE.Vector4(0.106, -0.03, Q_CALCADO[modelo], principal ? 1 : 0) : new THREE.Vector4(0.12, 0.06, Q_CALCADO[modelo], principal ? 1 : 0) };
 }
 // listras horizontais na roupa modelada: faixas pela altura do vértice no repouso (antes da pele), então acompanham o corpo
 function qListrasPatch(sh) {
@@ -4427,8 +4485,8 @@ class RigQ {
               t.map.wrapS = t.map.wrapT = THREE.RepeatWrapping; mt.onBeforeCompile = qEstampaPatch; }
             else mt = M(gr.principal ? cor : /Tie/i.test(gr.nome) && d.gravata ? d.gravata : peca === 'pes' && d.sola ? d.sola : gr.cor, null, { skinning: true, side: THREE.DoubleSide });   // calçado: o resto (sola, cadarço) na cor da sola
             if (listras && (gr.principal || !f.modular)) mt.onBeforeCompile = qListrasPatch;   // listras de verdade no pano (pela altura do repouso)
-            // calçado de material único: sola de outra cor (d.sola; o tênis sem sola dada sai de sola branca)
-            if (peca === 'pes' && g.userData.grupos.length === 1 && (d.sola || f.modelo === 'tenis')) { mt.userData.corSola = new THREE.Color(d.sola || '#f2f0ea'); mt.onBeforeCompile = qSolaPatch; }
+            // sola, cadarço, biqueira e faixa pintados (o chinelo e a peça de reserva ficam lisos)
+            if (peca === 'pes' && f.modular && Q_CALCADO[f.modelo]) { mt.userData.calcado = qCoresCalcado(d, id, f.modelo, gr.principal); mt.onBeforeCompile = qCalcadoPatch; }
             return mt; });
           if (peca !== 'pes') for (const mt of mats) mt.userData.dobra = Q_DOBRA;
           malha(g, mats); this.pecasQ.push(peca); if (peca === 'pes') this.geoPes = g; if (peca === 'calca') this.geoCalca = g; }
@@ -4834,7 +4892,7 @@ class RigQ {
       GEO.aventalSaia = GEO.aventalSaia || new THREE.CylinderGeometry(1, 0.84, 1, 10, 1, true, Math.PI / 2 - 0.95, 1.9);
       peca(this.quadril, GEO.aventalSaia, M('#ffffff', texEstampa(d.estampaAvental || 'tecido', d.avental)), 0.315 * B * F, 0.6, 0.34 * F, 0, -0.25, 0, false).rotation.x = Math.PI;
     }
-    if (d.cos) this.tiraCintura(M(d.cos), d, med.cintura - pel.y - 0.014, 0.014, 0.046, false);   // cós elástico do short, por cima da barra da camisa
+    if (d.cos) this.tiraCintura(M(d.cos), d, med.cintura - pel.y - (d.roupaQ ? 0.008 : 0.014), 0.014, d.roupaQ ? 0.058 : 0.046, false);   // cós elástico do short, por cima da barra da camisa
     // faixa e cinto: medidos na cintura do corpo, por fora da calça
     if (d.faixa && d.faixaLaco) {   // faixa larga de pano: amarrada no quadril esquerdo, com o nó e as duas pontas largas caindo até a coxa
       const fx = M(d.faixa), yq = 0.09, yf = yq / sQ, an = -1.25, rn = (qRaioCorpo(qPerfilCorpo(this.idCorpo, d.barrigao || 0, d), yq, an) + 0.016) / sQ, xn = Math.cos(an) * rn, zn = Math.sin(an) * rn;
@@ -4867,10 +4925,12 @@ class RigQ {
       if (d.pontasFaixa) for (const s of [1, -1]) {   // corda de capoeira: as duas pontas caindo do nó até o meio da coxa, com a borla no fim
         const zp = fz0 * 0.45 + s * 0.022, h = s > 0 ? 0.3 : 0.26, p = peca(this.quadril, GEO.cilindro, fx, 0.016, h, 0.016, fx0 + 0.012, yc - h / 2, zp, false);
         p.rotation.x = s * 0.06; peca(this.quadril, GEO.cone, fx, 0.03, 0.08, 0.03, fx0 + 0.012, yc - h - 0.02, zp + s * 0.01, false); } }
-    if (d.cordao) { const mc = M(d.cordao);   // cordão da bermuda: as duas pontas caindo na frente do cós, com o nó na ponta
+    if (d.cordao) { const mc = M(d.cordao), yBarra = yc, fxBarra = fx0;
+      // com cós, o nó fica no meio dele, por fora da faixa
+      { const yCos = med.cintura - med.pos[qIdx('pelvis')].y - 0.02, yc = d.cos ? yCos / sQ : yBarra, fx0 = d.cos ? (qRaioCorpo(qPerfilCorpo(this.idCorpo, d.barrigao || 0, d), yCos, 0) + 0.016) / sQ : fxBarra;   // cordão da bermuda: as duas pontas caindo na frente do cós, com o nó na ponta
       for (const s of [1, -1]) { const h = s > 0 ? 0.13 : 0.11, p = peca(this.quadril, GEO.cilindro, mc, 0.008, h, 0.008, fx0 + 0.008, yc - h / 2, s * 0.018, false); p.rotation.x = s * 0.08;
         peca(this.quadril, GEO.esferaP, mc, 0.012, 0.016, 0.012, fx0 + 0.008, yc - h, s * 0.018 + s * h * 0.08, false); }
-      peca(this.quadril, GEO.esferaP, mc, 0.01, 0.01, 0.026, fx0 + 0.004, yc, 0, false); }
+      peca(this.quadril, GEO.esferaP, mc, 0.01, 0.01, 0.026, fx0 + 0.004, yc, 0, false); } }
     if (d.cinto) { const y = yc * sQ, folga = d.saia || d.avental ? 0.03 : 0.024, r = (qRaioCorpo(qPerfilCorpo(this.idCorpo, d.barrigao || 0, d), y, 0) + folga) / sQ;
       this.tiraCintura(M(d.cinto), d, y, folga, 0.036, false);
       peca(this.quadril, GEO.caixa, M('#c8ccd2'), 0.012, 0.035, 0.05, r, yc, 0, false); }
@@ -6808,7 +6868,7 @@ Object.assign(DB.herois, {
     // tênis branco, topete castanho alto penteado para cima (cabelo repartido da malha esticado: topeteAlto), óculos de aro preto e lente ciano,
     // olhos azuis, relógio inteligente no pulso esquerdo, sorrindo
     // sem roupaQ: o moletom modelado tem gola alta e esconde a listra da manga; camiseta solta (camisaSolta) por cima da calça
-    visual: { corpoQ: 'comum', roupaQ: 'pes', modeloSapato: 'tenis', sola: '#d8d8d8', pele: '#c47f52', camisa: '#22252b', camisaSolta: true, listraManga: '#18c1e8', debrum: '#18c1e8', debrumSo: 'gola', manga: true, mangaLonga: true, calca: '#26386a', estampaCalca: 'jeans', calcaLarga: 0.6, sapato: '#f4f1e8', estilo: 'curto', topeteAlto: 0.6, cabelo: '#5e3518', oculos: 'grau', larg: 0.9, corLente: '#2aa8c8', olhos: '#2a8fb0', pulseira: '#1b1b1b', pulseiraSo: 'esquerdo', relogio: '#2fe0ff', sorriso: true }
+    visual: { corpoQ: 'comum', roupaQ: 'calca', modeloSapato: 'tenis', pele: '#c47f52', camisa: '#22252b', camisaSolta: true, listraManga: '#18c1e8', debrum: '#18c1e8', debrumSo: 'gola', manga: true, mangaLonga: true, calca: '#26386a', estampaCalca: 'jeans', calcaLarga: 0.6, sapato: '#f4f1e8', estilo: 'curto', topeteAlto: 0.6, cabelo: '#5e3518', oculos: 'grau', larg: 0.9, corLente: '#2aa8c8', olhos: '#2a8fb0', pulseira: '#1b1b1b', pulseiraSo: 'esquerdo', relogio: '#2fe0ff', sorriso: true }
   }
 });
 
@@ -6841,10 +6901,11 @@ Object.assign(DB.inimigos, {
   capanga: {
     hp: 38, vel: 2.4, golpes: ['soco'], pontos: 100, reacao: [0.35, 0.9],
     corpos: [CORPOS.baixinho, CORPOS.magrelo, CORPOS.normal, CORPOS.normal, CORPOS.alto, CORPOS.gordinho, CORPOS.parrudo],
+    // Corpo: cada um com o seu molde (corpoQ/massaQ): moicano magro, obra e coroa barrigudos, barbudo de colete forte, o resto comum.
     // 1º = a foto: pardo, boné preto, camiseta vermelha solta por cima do jeans largo, tênis branco. Os outros: a mesma
     // camiseta solta (lisa ou listrada) e calça larga, variando a cor, o cabelo e o biotipo. Roupa modelada (roupaQ),
     // cada um num modelo (modeloCamisa: camiseta, regata, moletom, colete, obra, social; modeloCalca: jeans, rasgada, obra, social; listras).
-    // O de dread fica sem camisa, na bermuda da casca: a bermuda modelada sem camisa mostrava dentes na cintura.
+    // O de dread fica sem camisa, na bermuda modelada com cós (cos): sem ele, a cintura da peça mostrava dentes na barriga.
     // Calçado modelado (modeloSapato), variando: tênis (a foto, o do moletom e o do moicano), coturno (regata, colete
     // punk), bota (obra, cabeludo), sapato (o malandro de regata listrada, o coroa de terno) e o chinelo do de dread
     // (chinelo modelado: a sandália com o pé aparecendo, roupaQ: 'pes' = só o calçado modelado)
@@ -6854,13 +6915,13 @@ Object.assign(DB.inimigos, {
               { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'regata', pele: '#7a4a2a', camisa: '#2d2d2d', camisaSolta: true, calca: '#56606b', estampaCalca: 'jeans', calcaLarga: 0.9, estilo: 'curto', cabelo: '#141010', bravo: true, bocaPintada: 'torto', sapato: '#1b1b1b', modeloSapato: 'coturno', manga: true, mangaAte: 0.5 },
               { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'moletom', pele: '#c48a5e', camisa: '#d0681a', camisaSolta: true, calca: '#3b3b3b', calcaLarga: 0.9, estilo: 'bone', boneCurvo: true, corBone: '#c42a2a', bravo: true, bocaPintada: 'sorrisao', sapato: '#2e6fb8', sola: '#f4f1e8', modeloSapato: 'tenis', manga: true, mangaAte: 0.5 },
               { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'colete', modeloCalca: 'rasgada', pele: '#5a3620', camisa: '#2b2b2b', camisaSolta: true, manga: true, mangaAte: 0.5, calcaLarga: 0.9, calca: '#1b2a4a', estampaCalca: 'jeans', estilo: 'careca', barba: true, barbaCheia: 0.5, cabelo: '#111', oculos: true, bravo: true, corrente: true, sapato: '#6b4226', modeloSapato: 'coturno' },
-              { corpoQ: 'comum', roupaQ: true, pele: '#d4a882', camisa: '#2a6cb0', estampaCamisa: 'listras', camisaSolta: true, calca: '#444', calcaLarga: 0.9, estilo: 'moicano', cabelo: '#3a2414', bravo: true, sapato: '#e8333a', sola: '#f4f1e8', modeloSapato: 'tenis', manga: true, mangaAte: 0.5 },
-              { corpoQ: 'comum', roupaQ: 'pes', modeloSapato: 'chinelo', sapato: '#1f4fd8', pele: '#8d5a3b', semCamisa: true, camisa: '#8d5a3b', calca: '#c0392b', short: true, estilo: 'dread', cabelo: '#1a1410', bravo: true, bocaPintada: 'rangendo' },
+              { corpoQ: 'magro', roupaQ: true, pele: '#d4a882', camisa: '#2a6cb0', estampaCamisa: 'listras', camisaSolta: true, calca: '#444', calcaLarga: 0.9, estilo: 'moicano', cabelo: '#3a2414', bravo: true, sapato: '#e8333a', sola: '#f4f1e8', modeloSapato: 'tenis', manga: true, mangaAte: 0.5 },
+              { corpoQ: 'comum', roupaQ: 'calca', calcaLisa: true, cos: '#7e241a', modeloSapato: 'chinelo', sapato: '#1f4fd8', pele: '#8d5a3b', semCamisa: true, camisa: '#8d5a3b', calca: '#c0392b', short: true, shortAte: 0.7, estilo: 'dread', cabelo: '#1a1410', bravo: true, bocaPintada: 'rangendo' },
               // gente de todo tipo no bando: pardo, amarelo, de cabelo comprido e o coroa grisalho
-              { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'obra', modeloCalca: 'obra', pele: '#b98a5e', camisa: '#4b5320', camisaSolta: true, calca: '#2c3e70', estampaCalca: 'jeans', calcaLarga: 0.9, estilo: 'curto', cabelo: '#2a1a10', bigode: true, bravo: true, sapato: '#6b4226', modeloSapato: 'bota', manga: true },
+              { corpoQ: 'gordo', barrigao: 0.45, roupaQ: true, modeloCamisa: 'obra', modeloCalca: 'obra', pele: '#b98a5e', camisa: '#4b5320', camisaSolta: true, calca: '#2c3e70', estampaCalca: 'jeans', calcaLarga: 0.9, estilo: 'curto', cabelo: '#2a1a10', bigode: true, bravo: true, sapato: '#6b4226', modeloSapato: 'bota', manga: true },
               { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'regata', modeloCalca: 'social', pele: '#d9b48a', camisa: '#1b1b1b', estampaCamisa: 'listras', camisaSolta: true, calca: '#3b3b3b', calcaLarga: 0.9, estilo: 'topete', cabelo: '#0d0d0d', bravo: true, bocaPintada: 'sorrisao', sapato: '#f4f1e8', modeloSapato: 'sapato', manga: true, mangaAte: 0.5 },
-              { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'colete', pele: '#a8693e', camisa: '#7f1d1d', camisaSolta: true, calca: '#1b2a4a', estampaCalca: 'jeans', calcaLarga: 0.9, estilo: 'raspado', cabelo: '#0d0d0d', barba: true, barbaCheia: 0.4, bravo: true, sapato: '#222', modeloSapato: 'bota', manga: true, mangaAte: 0.5 },
-              { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'social', modeloCalca: 'social', pele: '#c99a72', camisa: '#56606b', camisaSolta: true, manga: true, mangaAte: 0.5, calca: '#3b3b3b', calcaLarga: 0.9, estilo: 'careca', cabelo: '#d8d8d8', bigode: true, barriga: 1.2, bravo: true, sapato: '#3b2412', modeloSapato: 'sapato' }]
+              { massaQ: 0.25, roupaQ: true, modeloCamisa: 'colete', pele: '#a8693e', camisa: '#7f1d1d', camisaSolta: true, calca: '#1b2a4a', estampaCalca: 'jeans', calcaLarga: 0.9, estilo: 'raspado', cabelo: '#0d0d0d', barba: true, barbaCheia: 0.4, bravo: true, sapato: '#222', modeloSapato: 'bota', manga: true, mangaAte: 0.5 },
+              { corpoQ: 'gordo', barrigao: 0.4, roupaQ: true, modeloCamisa: 'social', modeloCalca: 'social', pele: '#c99a72', camisa: '#56606b', camisaSolta: true, manga: true, mangaAte: 0.5, calca: '#3b3b3b', calcaLarga: 0.9, estilo: 'careca', cabelo: '#d8d8d8', bigode: true, barriga: 1.2, bravo: true, sapato: '#3b2412', modeloSapato: 'sapato' }]
   },
   ligeiro: {
     hp: 26, vel: 4.1, golpes: ['soco', 'rasteira', 'rasteira'], pontos: 150, reacao: [0.25, 0.6],
@@ -6870,7 +6931,7 @@ Object.assign(DB.inimigos, {
     // colete aberto por cima da camiseta branca (bandana), moletom (boné) e camiseta (o playboy); bermuda em todos.
     // Pés: descalço (a foto), chinelo de tira rosa (bandana), tênis branco (boné) e mocassim caramelo modelado (playboy)
     // Cabeça (18/11/2026): crista cheia (cristaCheia) e sorrisão pintado; o de boné, boné de aba curva; o playboy, meio sorriso
-    visuais: [{ corpoQ: 'comum', roupaQ: true, modeloCamisa: 'regata', calcaLisa: true, pele: '#8f5530', camisa: '#0f7a6a', calca: '#c88a0a', short: true, shortAte: 0.85, estilo: 'moicano', crista: 1.7, laterais: '#3a2416', sobrancelhaEscura: true, cristaCheia: true, cabelo: '#e0b012', brincos: '#c8ccd2', bocaPintada: 'sorrisao', bravo: true, larg: 0.85 },
+    visuais: [{ corpoQ: 'magro', roupaQ: true, modeloCamisa: 'regata', calcaLisa: true, pele: '#8f5530', camisa: '#0f7a6a', calca: '#c88a0a', short: true, shortAte: 0.85, estilo: 'moicano', crista: 1.7, laterais: '#3a2416', sobrancelhaEscura: true, cristaCheia: true, cabelo: '#e0b012', brincos: '#c8ccd2', bocaPintada: 'sorrisao', bravo: true, larg: 0.85 },
               { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'colete', calcaLisa: true, pele: '#c68a5a', camisa: '#a8286a', calca: '#222', short: true, shortAte: 0.85, estilo: 'bandana', faixaCabeca: '#c8327e', modeloSapato: 'chinelo', sapato: '#c8327e', bravo: true, larg: 0.85 },
               { corpoQ: 'comum', roupaQ: true, modeloCamisa: 'moletom', calcaLisa: true, pele: '#6e4428', camisa: '#d8a810', calca: '#1f4fd8', short: true, shortAte: 0.85, estilo: 'bone', boneCurvo: true, corBone: '#19963e', bocaPintada: 'sorrisao', bravo: true, larg: 0.85, sapato: '#f4f1e8', modeloSapato: 'tenis' },
               // o playboy contratado pelo bando: camisa polo, bermuda e topete
@@ -6880,12 +6941,12 @@ Object.assign(DB.inimigos, {
     hp: 85, vel: 1.7, golpes: ['socao'], pontos: 300, armadura: true, reacao: [0.5, 1.1],
     corpos: [CORPOS.normal, CORPOS.alto, CORPOS.gordinho, CORPOS.parrudo],
     // careca, calça camuflada, corrente e coturno. Roupa modelada, um modelo cada: 1º regata preta + calça jeans camuflada;
-    // 2º camiseta vinho + calça cargo de obra (joelheiras) verde-oliva no coturno. O 3º, sem camisa, fica na casca
-    // (calça modelada sem camisa mostra dentes claros na cintura; roupaQ 'camisa' nele só liga o calçado modelado).
+    // 2º camiseta vinho + calça cargo de obra (joelheiras) verde-oliva no coturno. O 3º, sem camisa, usa a calça modelada com cós
+    // (cos: tampa os dentes que a cintura da peça deixava na barriga; na casca a calça colava na perna como malha de ginástica).
     // Calçado modelado: coturno de cano baixo no 1º, bota de cano médio no 2º e no 3º
     visuais: [{ roupaQ: true, modeloCamisa: 'regata', modeloCalca: 'jeans', pele: '#6b4226', camisa: '#1b1b1b', calca: '#4b5320', estampaCalca: 'camuflado', estilo: 'careca', oculos: true, corrente: true, corCorrente: '#c8ccd2', bravo: true, sapato: '#2a2a2a', sola: '#2a2a2a', modeloSapato: 'coturno', massaQ: 0.5, larg: 1.3, escala: 1.22, barriga: 1.1 },
               { roupaQ: true, modeloCamisa: 'camiseta', modeloCalca: 'obra', pele: '#c08050', camisa: '#5e1616', calca: '#4b5320', estilo: 'careca', barba: true, corrente: true, bravo: true, sapato: '#2a2a2a', sola: '#2a2a2a', modeloSapato: 'bota', massaQ: 0.5, larg: 1.3, escala: 1.22 },
-              { roupaQ: 'camisa', pele: '#4a2c1a', semCamisa: true, camisa: '#4a2c1a', calca: '#3b3b3b', estampaCalca: 'camuflado', estilo: 'careca', cabelo: '#111', barba: true, corrente: true, bravo: true, sapato: '#2a2a2a', sola: '#2a2a2a', modeloSapato: 'bota', massaQ: 0.5, larg: 1.3, escala: 1.22 }]
+              { roupaQ: 'calca', cos: '#3a3f1c', calcaLarga: 0.9, pele: '#4a2c1a', semCamisa: true, camisa: '#4a2c1a', calca: '#3b3b3b', estampaCalca: 'camuflado', estilo: 'careca', cabelo: '#111', barba: true, corrente: true, bravo: true, sapato: '#2a2a2a', sola: '#2a2a2a', modeloSapato: 'bota', massaQ: 0.5, larg: 1.3, escala: 1.22 }]
   },
   coqueiro: {
     hp: 30, vel: 2.7, golpes: ['arremesso'], pontos: 200, distante: true, reacao: [1.3, 2.2],
@@ -6940,7 +7001,7 @@ Object.assign(DB.inimigos, {
     // sorrisão, corrente grossa prateada, bermuda terracota larga de hibiscos creme com cordão branco, tênis brancos.
     // Na casca (conferido 18/11/2026): a bermuda modelada estampada é curta, tem cós e 2 listras brancas na barra e, sem
     // camisa, mostra dentes na cintura e na barra. Tênis branco modelado
-    visuais: [{ roupaQ: 'calca', modeloCalca: 'bermuda', calcaLisa: true, pele: '#a8643a', semCamisa: true, camisa: '#a8643a', calca: '#b85530', estampaCalca: 'hibisco', short: true, calcaLarga: 0.6, cordao: '#efe8dc', sapato: '#e8e8e8', modeloSapato: 'tenis',
+    visuais: [{ roupaQ: 'calca', modeloCalca: 'bermuda', calcaLisa: true, pele: '#a8643a', semCamisa: true, camisa: '#a8643a', calca: '#b85530', estampaCalca: 'hibisco', short: true, calcaLarga: 0.6, cos: '#8a3f1f', cordao: '#efe8dc', sapato: '#e8e8e8', modeloSapato: 'tenis',
       estilo: 'moicano', cabelo: '#3a2214', oculos: true, corLente: '#1c2c44', corrente: true, corCorrente: '#7a8088', bocaPintada: 'sorrisao', musculo: 1.5, massaQ: 0.8, larg: 1.25, escala: 1.48 }]
   },
   navalha: {   // Cap. 5 · Morro
