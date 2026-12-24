@@ -369,6 +369,8 @@ const Som = {
     if (!this.ctx || this.mudo) return;
     switch (nome) {
       case 'swish': this.chiado(0.12, 0.18, 'bandpass', 3500, 900, 0, 2); break;
+      case 'chute': this.chiado(0.17, 0.26, 'bandpass', 1500, 380, 0, 1.6); break;                                                  // perna no ar: mais grave que o soco
+      case 'hitChute': this.tom(115, 0.15, 'sine', 0.65, 0, 45); this.chiado(0.05, 0.4, 'lowpass', 1500); this.chiado(0.03, 0.2, 'highpass', 2600, null, 0.01); break;
       case 'hit': this.tom(160, 0.12, 'sine', 0.55, 0, 55); this.chiado(0.06, 0.35, 'lowpass', 2500); break;
       case 'hitForte': this.tom(120, 0.22, 'sine', 0.7, 0, 38); this.chiado(0.14, 0.5, 'lowpass', 1800, 300); this.tom(70, 0.25, 'triangle', 0.3); break;
       case 'quebra': this.chiado(0.3, 0.5, 'lowpass', 3000, 400); for (let i = 0; i < 4; i++) this.tom(rand(300, 700), 0.06, 'square', 0.06, i * 0.04); break;
@@ -1616,11 +1618,18 @@ function prepararTexturasBonecos() {
   }
 }
 const M_SOLA = new THREE.Matrix4();   // rascunho: matriz de uma sola em relação à raiz do boneco
-const POSE0 = { by: 0, bz: 0, inc: 0, ty: 0, cab: 0, aF: 0, aB: 0, eF: 0, eB: 0, abF: 0.08, abB: 0.08, pF: 0, pB: 0, jF: 0, jB: 0, giro: 0, abPF: 0, abPB: 0, boca: 0 };   // abPF/abPB: abre a perna para o lado (chute circular)
+const POSE0 = { by: 0, bz: 0, inc: 0, ty: 0, cab: 0, aF: 0, aB: 0, eF: 0, eB: 0, abF: 0.08, abB: 0.08, pF: 0, pB: 0, jF: 0, jB: 0, giro: 0, abPF: 0, abPB: 0, boca: 0,
+  // juntas dos chutes (só o RigQ usa): bac = bacia para trás, lat = corpo tomba para longe da perna F (− = da perna B), vir = cabeça vira
+  // de lado. Pé: so = 0 sola no chão, 1 solto no ar, preso à canela pelo tornozelo; t = tornozelo (solto: 0 = 90° com a canela,
+  // − estica a ponta, até −0,9; no chão: − levanta o calcanhar); d = dedos (+ para cima); y = o pé de apoio gira na planta
+  vir: 0, bac: 0, lat: 0, soF: 0, soB: 0, tF: 0, tB: 0, dF: 0, dB: 0, yF: 0, yB: 0 };   // abPF/abPB: abre a perna para o lado (chute circular)
 // as juntas em lista e em Float64Array: o laço de Rig.aplicar faz as contas com números "crus"
 // (ler q[nome] de um objeto comum faz o V8 criar um número novo em memória a cada leitura:
 // eram ~4,6 KB de lixo por boneco por quadro)
 const JUNTAS = Object.keys(POSE0), POSE0_A = Float64Array.from(JUNTAS, n => POSE0[n]), I_GIRO = JUNTAS.indexOf('giro'), I_BOCA = JUNTAS.indexOf('boca');
+const ALTURA_VISTA = 1.16;   // o boneco desenhado (2,15) é mais alto que a altura lógica (1,85): faísca e rastro com g.alt saem onde o pé está
+const semVoltas = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));   // ângulo sem voltas inteiras, em [−π, π]
+const DA_VOLTA = JUNTAS.map(n => n === 'giro' || n === 'yF' || n === 'yB');   // juntas que podem dar voltas inteiras (o pé de apoio gira junto com o corpo)
 const DOIS_PI = Math.PI * 2;   // volta inteira (giro do quadril: ver Rig.aplicar)
 // pé plantado: a sola fica reta no chão por mais que a perna incline, não patina com o giro do quadril
 // e fica com a ponta de leve para fora, como numa base real; a perna que chuta (ab) acompanha o quadril
@@ -2560,7 +2569,7 @@ const PES_GUARDA = { xF: 0.14, xB: -0.33, h: 0.8, z: 0.03 };
 // suave, o impacto sai rápido e segura, o retorno volta à guarda.
 // Lembrete das juntas: a = ombro (frente +), e = cotovelo, ab = abre o braço, p = quadril (perna à frente +),
 // j = joelho (dobra −), inc = inclina o tronco à frente, ty = gira os ombros (+ leva o lado F à frente),
-// giro = gira o quadril. F = lado perto da câmera (braço/perna da frente), B = lado de trás.
+// giro = gira o quadril. bac/lat/t/y: bacia, tombo de lado e pés (ver POSE0). F = lado perto da câmera (braço/perna da frente), B = lado de trás.
 const GUARDA = { aF: 0.95, eF: 1.9, aB: 0.7, eB: 2.0, pF: 0.28, pB: -0.24, jF: -0.22, jB: -0.28, abPF: 0, abPB: 0, inc: 0.08 };
 pernaAte(GUARDA, true, PES_GUARDA.xF, PES_GUARDA.h, PES_GUARDA.z); pernaAte(GUARDA, false, PES_GUARDA.xB, PES_GUARDA.h, PES_GUARDA.z);   // os dois pés no chão
 // pose com os dois pés plantados mais abertos e o quadril mais baixo (h): a base dos golpes de peso
@@ -2575,30 +2584,60 @@ const POSES_GOLPE = {
   // gancho: braço dobrado em 90°, varre de fora para dentro
   gancho: { P: { aF: 1.2, eF: 1.6, abF: 0.9, ty: -0.35, giro: -0.1, inc: 0.05 },
             A: { aF: 1.35, eF: 1.55, abF: -0.25, ty: 0.68, giro: 0.25, inc: 0.22, jF: -0.42, aB: 0.85, eB: 2.15 } },
-  // chute de finalização: joelho sobe (engatilha), estica alto, corpo vai para trás
-  chute: { P: { pF: 1.25, jF: -2.2, pB: -0.15, jB: -0.3, inc: 0.05, aF: 0.8, eF: 1.8 },
-           A: { pF: 1.6, jF: -0.05, pB: -0.05, jB: -0.15, inc: -0.45, aF: -0.4, eF: 0.6, aB: 1.0, eB: 1.0, abF: 0.5, abB: 0.5, ty: -0.2 },
-           R: { pF: 1.1, jF: -2.0, inc: 0 } },
-  // ponteira: chute de frente curto, na barriga
-  // (o "pé de apoio" fica com o joelho dobrado; guarda alta enquanto chuta)
-  ponteira: { P: { pF: 1.35, jF: -2.3, inc: 0.1, pB: -0.2, jB: -0.45, aF: 1.0, eF: 2.1, aB: 0.9, eB: 2.2 },        // joelho no peito
-              A: { pF: 1.5, jF: -0.05, inc: -0.3, pB: -0.1, jB: -0.35, aF: 0.7, eF: 1.9, aB: 1.0, eB: 2.1, cab: 0.1 },   // estala a perna
-              R: { pF: 1.2, jF: -2.2, inc: 0.05 } },                                                                    // recolhe antes de pisar
-  // martelo: chute circular de verdade — a perna abre de lado com o joelho engatilhado,
-  // o quadril gira e a perna "chicoteia" por fora até a frente; os ombros giram ao contrário
-  // (16/11: lia como chute frontal — mais abertura lateral, o quadril vira quase de costas no impacto e o tronco gira
-  // junto em vez de compensar; o pé de apoio abre um pouco, como quem gira sobre a planta do pé)
-  martelo: { P: { abPF: 1.35, pF: 0.7, jF: -2.15, giro: -0.5, ty: 0.3, inc: -0.15, pB: -0.1, jB: -0.4, abPB: 0.12, aF: 1.0, eF: 2.1, aB: 0.9, eB: 2.2 },
-             A: { abPF: 1.65, pF: 0.4, jF: -0.05, giro: 1.45, ty: -0.35, inc: -0.4, aF: -0.4, eF: 0.8, abF: 0.6, aB: 1.0, eB: 2.1, pB: -0.05, jB: -0.25, abPB: 0.18, cab: 0.2 },
-             R: { abPF: 1.35, pF: 0.35, jF: -2.1, giro: 0.6, ty: -0.2, abPB: 0.1 } },
-  // martelo com a perna de trás: o mesmo chute circular, espelhado (quadril gira para o outro lado)
-  marteloB: { P: { abPB: 1.35, pB: 0.7, jB: -2.15, giro: 0.5, ty: -0.3, inc: -0.15, pF: 0.18, jF: -0.4, abPF: 0.12, aF: 1.0, eF: 2.1, aB: 0.9, eB: 2.2 },
-              A: { abPB: 1.65, pB: 0.4, jB: -0.05, giro: -1.45, ty: 0.35, inc: -0.4, aB: -0.4, eB: 0.8, abB: 0.6, aF: 1.0, eF: 2.1, pF: 0.1, jF: -0.25, abPF: 0.18, cab: 0.2 },
-              R: { abPB: 1.35, pB: 0.35, jB: -2.1, giro: -0.6, ty: 0.2, abPF: 0.1 } },
-  // bênção: empurra com a sola do pé, tronco bem para trás
-  bencao: { P: { pF: 1.3, jF: -2.3, inc: 0.15, aF: 0.9, eF: 1.8 },
-            A: { pF: 1.5, jF: 0, inc: -0.6, aF: 0.4, eF: 1.0, aB: 0.9, eB: 1.4, pB: -0.15, jB: -0.45 },
-            R: { pF: 1.1, jF: -2.0, inc: -0.1 } },
+  // ---- chutes (24/12) ----  chic: perna que chicoteia (a coxa chega antes, o joelho estala no fim) · S: para onde a perna
+  // segue durante a janela do acerto (antes congelava). A cabeça (cab −, vir) olha o alvo mesmo com o tronco deitado.
+  // O pé que chuta vai solto (so 1) preso à canela: peito do pé (t −0,8), planta com os dedos para trás (t −0,5, d +) ou sola
+  // (t ~0). O de apoio gira na planta (y) com o calcanhar no alto (t −) e os dedos no chão (d = −t).
+  // chute de finalização: joelho no peito e o peito do pé estala no rosto
+  chute: { chic: 'F',
+           P: { pF: 1.85, jF: -2.35, soF: 1, tF: -0.5, pB: -0.18, jB: -0.42, inc: 0.12, aF: 0.9, eF: 1.9 },
+           A: { pF: 2.16, jF: -0.08, soF: 1, tF: -0.75, pB: -0.16, jB: -0.12, tB: -0.3, dB: 0.3, yB: 0.35, giro: 0.2, bac: 0.4, inc: -0.5, cab: -0.35, aF: -0.55, eF: 0.45, abF: 0.45, aB: 1.15, eB: 1.5, abB: 0.3, ty: -0.45 },
+           S: { pF: 2.28, inc: -0.58 },
+           R: { pF: 1.45, jF: -2.1, soF: 1, tF: -0.5, inc: 0, bac: 0.1 } },
+  // ponteira: chute de frente curto, a planta do pé (dedos puxados para trás) na barriga; a guarda fica alta
+  ponteira: { chic: 'F',
+              P: { pF: 1.75, jF: -2.4, soF: 1, tF: -0.15, dF: 0.4, inc: 0.12, pB: -0.2, jB: -0.45, aF: 1.0, eF: 2.1, aB: 0.9, eB: 2.2 },
+              A: { pF: 1.7, jF: -0.06, soF: 1, tF: -0.4, dF: 0.75, inc: -0.28, bac: 0.28, cab: -0.2, tB: -0.2, dB: 0.2, pB: -0.14, jB: -0.22, aF: 0.6, eF: 1.9, aB: 1.05, eB: 2.1 },
+              R: { pF: 1.5, jF: -2.3, soF: 1, tF: -0.3, inc: 0.05 } },
+  // martelo: chute circular nas costelas com o peito do pé — a perna abre de lado com o joelho engatilhado, o quadril gira, o
+  // corpo tomba para longe do alvo e o pé de apoio roda na planta até apontar para trás
+  martelo: { chic: 'F',
+             P: { abPF: 1.45, pF: 0.95, jF: -2.35, soF: 1, tF: -0.6, giro: -0.4, ty: 0.35, vir: 0.1, inc: 0.05, pB: -0.1, jB: -0.4, abPB: 0.12, aF: 1.0, eF: 2.1, aB: 0.9, eB: 2.2 },
+             A: { abPF: 1.78, pF: 0.22, jF: -0.1, soF: 1, tF: -0.8, giro: 1.4, ty: -0.3, vir: -0.95, cab: -0.4, lat: 0.5, inc: -0.05, yB: 1.35, tB: -0.3, dB: 0.3, aF: -0.5, eF: 0.5, abF: 0.5, aB: 1.1, eB: 2.1, pB: 0, jB: -0.18, abPB: 0.05 },
+             S: { giro: 1.62, abPF: 1.72, jF: -0.05 },
+             R: { abPF: 1.4, pF: 0.5, jF: -2.2, soF: 1, tF: -0.6, giro: 0.6, ty: -0.2, vir: -0.35, lat: 0.15, yB: 0.6, abPB: 0.1 } },
+  // o mesmo com a perna de trás, espelhado e mais alto: peito do pé no rosto
+  marteloB: { chic: 'B',
+              P: { abPB: 1.55, pB: 1.0, jB: -2.4, soB: 1, tB: -0.6, giro: 0.45, ty: -0.35, inc: 0.05, pF: 0.18, jF: -0.42, abPF: 0.12, aF: 1.0, eF: 2.1, aB: 0.9, eB: 2.2 },
+              A: { abPB: 2.08, pB: 0.2, jB: -0.1, soB: 1, tB: -0.8, giro: -1.4, ty: 0.3, vir: 0.95, cab: -0.45, lat: -0.62, inc: -0.05, yF: -1.35, tF: -0.35, dF: 0.35, aB: -0.6, eB: 0.4, abB: 0.6, aF: 1.1, eF: 2.1, pF: 0, jF: -0.14, abPF: 0.05 },
+              S: { giro: -1.65, abPB: 2.0, jB: -0.05 },
+              R: { abPB: 1.5, pB: 0.5, jB: -2.2, soB: 1, tB: -0.6, giro: -0.6, ty: 0.2, vir: 0.35, lat: -0.2, yF: -0.6, abPF: 0.1 } },
+  // chute baixo: a canela da perna de trás varre a coxa do alvo, guarda fechada
+  chuteBaixo: { chic: 'B',
+                P: { abPB: 0.95, pB: 0.6, jB: -1.95, soB: 1, tB: -0.6, giro: 0.35, ty: -0.25, pF: 0.2, jF: -0.5 },
+                A: { abPB: 1.12, pB: 0.2, jB: -0.2, soB: 1, tB: -0.75, giro: -1.3, ty: 0.35, vir: 0.75, lat: -0.25, inc: 0.12, yF: -1.0, tF: -0.2, dF: 0.2, pF: 0.02, jF: -0.32, aB: -0.3, eB: 0.8, abB: 0.4, aF: 1.1, eF: 2.1 },
+                S: { giro: -1.5 },
+                R: { abPB: 0.6, pB: 0.1, jB: -1.5, soB: 1, tB: -0.6, giro: -0.4, yF: -0.35 } },
+  // queixada: a perna de trás sobe esticada por dentro e varre em arco para fora, com a lateral do pé (tornozelo em 90°)
+  queixada: { P: { pB: 1.0, jB: -1.1, soB: 1, tB: -0.3, abPB: -0.25, giro: -0.75, ty: -0.45, inc: 0.2, pF: 0.12, jF: -0.4, yF: -0.4, aF: 0.6, eF: 1.4, aB: 1.2, eB: 1.2 },
+              A: { pB: 2.12, jB: -0.06, soB: 1, tB: -0.1, dB: 0.2, abPB: 0.1, giro: -0.3, ty: 0.3, bac: 0.35, inc: -0.4, cab: -0.25, tF: -0.3, dF: 0.3, yF: -0.1, pF: 0, jF: -0.14, aF: 1.3, eF: 0.7, abF: 0.8, aB: -0.3, eB: 0.4, abB: 0.8 },
+              S: { pB: 1.95, abPB: 0.75, giro: 0.35, ty: 0.55, lat: -0.25, yF: 0.35 },
+              R: { pB: 0.7, jB: -1.2, soB: 1, tB: -0.5, abPB: 0.6, giro: 0.3, inc: 0 } },
+  // joelhada: puxa o alvo com as duas mãos e o joelho de trás sobe no estômago; o pé fica esticado, colado na coxa
+  joelhada: { P: { pB: -0.5, jB: -0.6, tB: -0.6, dB: 0.6, aF: 1.7, eF: 0.35, aB: 1.7, eB: 0.35, abF: 0.05, abB: 0.05, inc: 0.22 },
+              A: { pB: 2.25, jB: -2.45, soB: 1, tB: -0.8, bac: 0.5, inc: -0.2, cab: -0.15, pF: 0, jF: -0.1, tF: -0.45, dF: 0.45, aF: 0.95, eF: 1.5, aB: 0.95, eB: 1.5, abF: 0.05, abB: 0.05, giro: -0.3 },
+              R: { pB: 0.6, jB: -1.6, soB: 1, tB: -0.5 } },
+  // bênção: joelho no peito e empurra com a sola inteira (tornozelo travado em 90°), tronco bem para trás
+  bencao: { chic: 'F',
+            P: { pF: 1.85, jF: -2.4, soF: 1, tF: 0.15, inc: 0.2, aF: 0.9, eF: 1.8 },
+            A: { pF: 1.78, jF: -0.02, soF: 1, tF: 0.02, dF: 0.25, bac: 0.4, inc: -0.6, cab: -0.42, tB: -0.2, dB: 0.2, aF: 0.2, eF: 0.9, abF: 0.5, aB: 0.9, eB: 1.4, abB: 0.3, pB: -0.22, jB: -0.28 },
+            R: { pF: 1.4, jF: -2.1, soF: 1, tF: -0.2, inc: -0.1 } },
+  // botinada (Hanz): a sola da bota na cara, corpo inteiro atrás dela
+  botinada: { chic: 'F',
+              P: { pF: 1.9, jF: -2.3, soF: 1, tF: 0.15, inc: 0.2, pB: -0.2, jB: -0.4, aF: 0.4, eF: 1.6, aB: 0.4, eB: 1.6 },
+              A: { pF: 2.05, jF: -0.05, soF: 1, tF: 0.05, bac: 0.35, inc: -0.35, cab: -0.25, tB: -0.25, dB: 0.25, pB: -0.24, jB: -0.12, aF: -0.7, eF: 0.7, abF: 0.5, aB: -0.5, eB: 0.8, abB: 0.5 },
+              S: { pF: 1.92, inc: -0.2 },
+              R: { pF: 1.3, jF: -1.9, soF: 1, tF: -0.2, inc: 0.05 } },
   // cotovelada: cotovelo de trás atravessa na altura do rosto
   cotovelada: { P: { ty: 0.3, aB: 0.4, eB: 2.4, abB: 0.6 },
                 A: { aB: 1.45, eB: 2.5, abB: -0.2, ty: -0.62, giro: -0.2, inc: 0.25, pB: -0.42, jB: -0.1 } },
@@ -2622,15 +2661,15 @@ const POSES_GOLPE = {
                A: { aB: 1.3, eB: 0.1, ty: -0.45, inc: 0.3, giro: -0.15 } },
   bengalada: { P: { aF: 3.0, eF: 0.7, inc: -0.25, ty: -0.2 },
                A: comPes({ aF: 1.1, eF: 0, inc: 0.4, ty: 0.35 }, 0.3, -0.38, 0.76) },   // a mão fica à frente do corpo (com 0,7 parava atrás do quadril)
-  // rasteira: P já agacha fundo com a perna da frente meio esticada e baixa (rente ao chão em f 0,5), então A (perna
-  // esticada varrendo) fica formada em f 0,8 = 0,24 s, antes do acerto (ini 0,3)
-  rasteira: { P: { pF: 1.0, jF: -0.9, pB: -1.05, jB: -1.9, inc: 0.15, aB: -0.4, eB: 0.4, abB: 0.4, aF: 0.6 },
-              A: { pF: 1.5, jF: -0.1, pB: -1.2, jB: -1.9, inc: -0.2, aB: -1.2, eB: 0, abB: 0.8, aF: 0.5 } }
+  // rasteira: P já agacha fundo com a perna da frente meio esticada e baixa, então A (perna esticada varrendo) fica formada em
+  // f 0,8 = 0,24 s, antes do acerto (ini 0,3). O peso fica na perna de trás dobrada, na planta do pé, com o calcanhar no alto
+  rasteira: { P: { soF: 1, tF: -0.2, pF: 1.15, jF: -1.0, pB: 1.0, jB: -1.9, tB: -0.45, dB: 0.45, abPB: 0.3, inc: 0.4, cab: -0.2, aB: -0.4, eB: 0.6, abB: 0.4, aF: 0.9, eF: 1.6 },
+              A: { soF: 1, tF: -0.3, dF: 0.15, pF: 1.17, jF: -0.04, abPF: 0.12, pB: 1.4, jB: -2.38, tB: -0.6, dB: 0.6, abPB: 0.4, giro: 0.25, yB: 0.25, inc: 0.45, cab: -0.35, aB: -0.75, eB: 0.2, abB: 0.6, aF: 0.9, eF: 1.7 } }
 };
 // as poses-chave já completadas com a guarda, montadas uma vez só (antes eram copiadas a cada quadro de golpe)
 const POSES_GOLPE_PRONTAS = {};
 for (const [nome, K] of Object.entries(POSES_GOLPE))
-  POSES_GOLPE_PRONTAS[nome] = { P: { ...GUARDA, ...K.P }, A: { ...GUARDA, ...K.A }, R: K.R ? { ...GUARDA, ...K.R } : GUARDA };
+  POSES_GOLPE_PRONTAS[nome] = { P: { ...GUARDA, ...K.P }, A: { ...GUARDA, ...K.A }, S: K.S && { ...GUARDA, ...K.A, ...K.S }, joelho: K.chic && 'j' + K.chic, R: K.R ? { ...GUARDA, ...K.R } : GUARDA };
 const saidaRapida = x => 1 - Math.pow(1 - x, 3);
 // mistura duas poses escrevendo em `o`; POSE_MISTURA é reaproveitada porque a pose é consumida no mesmo quadro
 const POSE_MISTURA = { ...POSE0 };
@@ -2651,15 +2690,19 @@ function poseGolpe(nome, f, tempo, de = GUARDA) {
   if (f < F_ENGATILHA) {                                                                                                         // prepara
     const s = suave(f / F_ENGATILHA), o = misturarPose(de, K.P, s, POSE_MISTURA);
     if (de !== GUARDA) {   // pose atual pode vir com voltas inteiras no giro (armada antes): parte do ângulo em [−π, π]
-      let g0 = de.giro || 0; while (g0 > Math.PI) g0 -= DOIS_PI; while (g0 < -Math.PI) g0 += DOIS_PI;
-      o.giro = g0 + ((K.P.giro || 0) - g0) * s;
+      o.giro = lerp(semVoltas(de.giro || 0), K.P.giro || 0, s); o.yF = lerp(semVoltas(de.yF || 0), K.P.yF || 0, s); o.yB = lerp(semVoltas(de.yB || 0), K.P.yB || 0, s);   // e os pés de apoio, que giram junto
     }
     return o;
   }
-  if (f < F_ESTICA) return misturarPose(K.P, K.A, saidaRapida((f - F_ENGATILHA) / (F_ESTICA - F_ENGATILHA)), POSE_MISTURA);    // solta rápido
-  if (f < 2) return misturarPose(K.A, K.A, 0, POSE_MISTURA);                                                                     // segura no alvo
-  if (K.R === GUARDA) return misturarPose(K.A, GUARDA, suave(Math.min(1, f - 2)), POSE_MISTURA);                                 // volta
-  if (f < 2.5) return misturarPose(K.A, K.R, suave((f - 2) * 2), POSE_MISTURA);                                                 // recolhe
+  if (f < F_ESTICA) {                                                                                                            // solta rápido
+    const u = (f - F_ENGATILHA) / (F_ESTICA - F_ENGATILHA), o = misturarPose(K.P, K.A, saidaRapida(u), POSE_MISTURA);
+    if (K.joelho) o[K.joelho] = lerp(K.P[K.joelho], K.A[K.joelho], u * u);   // chicote: o joelho só estala quando a coxa já subiu
+    return o;
+  }
+  const A = K.S || K.A;   // onde a perna está quando a janela do acerto fecha
+  if (f < 2) return misturarPose(K.A, A, f < 1 ? 0 : suave(f - 1), POSE_MISTURA);                                                // atravessa o alvo (ou segura)
+  if (K.R === GUARDA) return misturarPose(A, GUARDA, suave(Math.min(1, f - 2)), POSE_MISTURA);                                 // volta
+  if (f < 2.5) return misturarPose(A, K.R, suave((f - 2) * 2), POSE_MISTURA);                                                 // recolhe
   return misturarPose(K.R, GUARDA, suave(Math.min(1, (f - 2.5) * 2)), POSE_MISTURA);                                             // pisa e volta à guarda
 }
 // golpes que giram ou têm movimento contínuo (voadora, meia-lua, armada, investida, pisão)
@@ -2685,7 +2728,7 @@ function poseGolpeProcedural(nome, f, tempo) {
     case 'cotovelada': p.aB = lerp(0.2, 1.5, k); p.eB = 2.4; p.abB = 0.3; p.aF = 0.7; p.eF = 1.9; p.ty = lerp(-0.5, 0.7, k); p.inc = 0.25 * k; break;
     // galopante: tapa de mão aberta, braço vindo de cima e de lado
     case 'galopante': p.aF = lerp(2.4, 0.9, k); p.abF = lerp(1.0, 0.2, k); p.eF = lerp(0.6, 0.1, k); p.aB = 0.4; p.eB = 1.6; p.ty = lerp(0.5, -0.5, k); p.inc = lerp(-0.1, 0.3, k); break;
-    case 'voadora':p.pF = 1.35; p.jF = -0.05; p.pB = -0.4; p.jB = -1.5; p.inc = -0.25; p.aF = -0.8; p.aB = 1.2; p.abF = 0.7; p.abB = 0.7; break;
+    case 'voadora': p.pF = 1.5; p.jF = -0.03; p.soF = 1; p.tF = 0.08; p.dF = 0.3; p.pB = 0.75; p.jB = -2.25; p.soB = 1; p.tB = -0.75; p.bac = 0.35; p.inc = -0.35; p.cab = -0.3; p.aF = -0.7; p.eF = 0.5; p.abF = 0.7; p.aB = 1.2; p.eB = 1.0; p.abB = 0.6; break;   // sola à frente, a outra perna encolhida embaixo
     // armada / meia-lua: engatilha o joelho e torce o tronco para trás (preparo), a perna abre esticada pouco antes do
     // acerto (f 0,6→1) e varre girando o quadril durante a janela; depois desce e volta à guarda (f 2→3)
     case 'armada': case 'meialua': {
@@ -2694,12 +2737,13 @@ function poseGolpeProcedural(nome, f, tempo) {
       const ab = f < 0.6 ? 0 : f < 1 ? saidaRapida((f - 0.6) / 0.4) : (f < 2 ? 1 : sai);
       p.pF = lerp(lerp(G.pF, 0.95, eng), meia ? 1.6 : 2.0, ab); p.jF = lerp(lerp(G.jF, -1.8, eng), -0.05, ab); p.abPF = lerp(G.abPF, meia ? 0.3 : 0.55, ab);
       p.pB = lerp(G.pB, -0.05, eng); p.jB = lerp(G.jB, -0.35, eng);
-      p.inc = lerp(lerp(G.inc, meia ? 0.4 : 0.15, eng), meia ? -0.35 : -0.55, ab); p.cab = meia ? 0.15 * eng * (1 - ab) : 0;
+      p.inc = lerp(lerp(G.inc, meia ? 0.4 : 0.15, eng), meia ? -0.35 : -0.55, ab); p.cab = meia ? 0.15 * eng * (1 - ab) : 0; p.bac = 0.25 * ab;
+      p.soF = eng; p.tF = -0.45 * eng; p.dF = 0.2 * ab; p.tB = -0.25 * ab; p.dB = 0.25 * ab;   // pé esticado na canela; o de apoio roda na planta, calcanhar no alto
       p.ty = lerp(0.5 * eng, 0, ab);
       p.aF = lerp(lerp(G.aF, meia ? 0.5 : 1.2, eng), -0.5, ab); p.eF = lerp(lerp(G.eF, 0.8, eng), 0.5, ab); p.abF = 0.9 * ab;
       p.aB = lerp(lerp(G.aB, meia ? 0.4 : 1.0, eng), 0.9, ab); p.eB = lerp(lerp(G.eB, 1.0, eng), 0.6, ab); p.abB = 0.9 * ab;
       const voltas = meia ? 2 : 1;
-      p.giro = f < 1 ? -0.5 * eng : lerp(-0.5, Math.PI * 2 * voltas, suave(Math.min(1, (f - 1) / 1.1)));
+      p.giro = p.yB = f < 1 ? -0.5 * eng : lerp(-0.5, Math.PI * 2 * voltas, suave(Math.min(1, (f - 1) / 1.1)));   // pivô: o pé de apoio roda junto
       break;
     }
     case 'socao': p.aF = lerp(-0.9, 1.55, k) - prep * 0.5; p.eF = lerp(0.8, 0.1, k); p.aB = 0.3; p.eB = 1.2; p.ty = lerp(0.5, -0.5, k); p.inc = lerp(-0.15, 0.3, k); break;
@@ -2802,7 +2846,7 @@ function poseAndar(t, vel) {
     abF: 0.12, abB: 0.12, giro: s * 0.12, ty: -s * 0.22, inc: 0.1, cab: -0.04
   };
 }
-const POSE_PULO = { pF: 0.9, jF: -1.6, pB: 0.2, jB: -1.2, aF: 1.4, eF: 1.0, aB: 1.0, eB: 1.2, abF: 0.4, abB: 0.4, inc: 0.1 };
+const POSE_PULO = { soF: 1, soB: 1, tF: -0.45, tB: -0.6, pF: 0.9, jF: -1.6, pB: 0.2, jB: -1.2, aF: 1.4, eF: 1.0, aB: 1.0, eB: 1.2, abF: 0.4, abB: 0.4, inc: 0.1 };
 // ferido (vida abaixo de 30%): muda TODOS os movimentos por cima da pose normal —
 // corpo curvado, cabeça baixa, respiração ofegante, joelhos moles; parado segura a barriga
 // com a guarda baixa; andando manca (perna de trás dura); golpes saem mais curtos e caídos.
@@ -2836,7 +2880,7 @@ function poseCorrer(t) {
 }
 const POSE_DOR = { inc: -0.4, cab: -0.35, aF: -0.5, aB: -0.3, eF: 0.6, eB: 0.6, pF: 0.3, pB: -0.4, jF: -0.3, jB: -0.2, abF: 0.3, abB: 0.3 };
 const POSE_CAIDO = { bz: Math.PI / 2, by: 0.19, aF: 2.6, aB: 2.4, eF: 0.2, eB: 0.4, pF: 0.3, pB: 0.1, jF: -0.3, jB: -0.1, abF: 0.5, abB: 0.5, cab: 0.2 };
-const POSE_VOANDO = { bz: 0.9, aF: 2.2, aB: 2.0, eF: 0.4, eB: 0.4, pF: 0.6, pB: 0.2, jF: -0.6, jB: -0.4, abF: 0.6, abB: 0.6, cab: 0.4 };
+const POSE_VOANDO = { soF: 1, soB: 1, tF: -0.35, tB: -0.45, bz: 0.9, aF: 2.2, aB: 2.0, eF: 0.4, eB: 0.4, pF: 0.6, pB: 0.2, jF: -0.6, jB: -0.4, abF: 0.6, abB: 0.6, cab: 0.4 };
 // poses do cachorro: patas da frente = aF/aB, de trás = pF/pB; inc inclina o corpo; cab mexe a cabeça
 // Passada do cão: a fase anda com a distância percorrida (antes era sin(t·13) fixo e as patas patinavam ~3× a 4,9 m/s).
 // Pata de ~0,5 m (× escala) oscilando ±A rad: no apoio a sola recua em média 2·L·A·ω/π, que tem de ser igual à velocidade.
@@ -4449,7 +4493,7 @@ function qBarraSaiaPatch(sh) {   // barraSaia: faixas [x,y] e [z,w] da altura de
 }
 // ---------- rascunhos (nada é criado por quadro) ----------
 const QR = { e: new THREE.Euler(), q1: new THREE.Quaternion(), q2: new THREE.Quaternion(), q3: new THREE.Quaternion(), qq: new THREE.Quaternion(),
-  rq: new THREE.Quaternion(), rt: new THREE.Quaternion(), rtl: new THREE.Quaternion(), id: new THREE.Quaternion(), v: new THREE.Vector3(), m: new THREE.Matrix4() };
+  rq: new THREE.Quaternion(), rt: new THREE.Quaternion(), rtl: new THREE.Quaternion(), canF: new THREE.Quaternion(), canB: new THREE.Quaternion(), id: new THREE.Quaternion(), v: new THREE.Vector3(), m: new THREE.Matrix4() };
 const Q_ESTADO_DERRUBADO = new Set(['caido', 'morrendo', 'levantando', 'caindo']);
 const qEuler = (out, x, y, z) => out.setFromEuler(QR.e.set(x, y, z));   // ordem XYZ, como o Rig
 
@@ -4668,8 +4712,10 @@ class RigQ {
     this.calibInv = med.calib.map(c => c.clone().invert());
     // o que cada osso recebe da pose do motor (ver posePorJuntas); 0 = fica no repouso e herda do pai
     const COD = { pelvis: 1, spine_01: 2, spine_02: 3, spine_03: 4, clavicle_l: 4, clavicle_r: 4, neck_01: 5, Head: 6, upperarm_r: 7, lowerarm_r: 8,
-      upperarm_l: 9, lowerarm_l: 10, thigh_r: 11, calf_r: 12, thigh_l: 13, calf_l: 14, foot_r: 15, foot_l: 16 };
+      upperarm_l: 9, lowerarm_l: 10, thigh_r: 11, calf_r: 12, thigh_l: 13, calf_l: 14, foot_r: 15, foot_l: 16, ball_r: 17, ball_l: 18 };
     this.codigo = Int8Array.from(this.ossos, b => COD[b.name] || 0);
+    // eixo que dobra os dedos do pé (o z do Rig, no espaço do osso do pé)
+    this.eixoDedos = this.ossos.map((b, k) => /^ball_/.test(b.name) ? new THREE.Vector3(0, 0, 1).applyQuaternion(Q_MAP).applyQuaternion(med.rot[this.pai[k]].clone().invert()) : null);
     // repouso do alvo (dedos: punho fechado) e quem precisa da rotação no mundo (tem osso com pose abaixo dele)
     this.alvoRepouso = this.ossos.map((b, k) => (QX.punho && QX.punho.get(k)) || this.ossoRepouso[k]);
     // outras mãos para a pose do motor (figurantes): Q_MAOS (1 aberta, 2 apontando, 3 polegar, 4 segurando, 5 relaxada), cada
@@ -5055,6 +5101,8 @@ class RigQ {
     if (tb !== this.torB) { this.torB = tb; this.qTorB.setFromAxisAngle(Q_EIXO_Y, tb); }
     if (tf !== this.torF) { this.torF = tf; this.qTorF.setFromAxisAngle(Q_EIXO_Y, tf); }
   }
+  // pouso: o pé que vinha esticado no ar bate no chão e assenta a sola na hora (a mola demorava, com a ponta enterrada)
+  pisar() { for (const n of ['soF', 'soB', 'tF', 'tB', 'dF', 'dB']) { this.q[n] = 0; if (this.qA) { const i = JUNTAS.indexOf(n); this.qA[i] = 0; this.vA[i] = 0; } } }
   // pose do motor (mesmas juntas do Rig) → rotação de cada osso, misturada com o clipe
   aplicar(alvo, k, noChao = false, dt = 0, boca = 0) {
     const q = this.q;
@@ -5070,9 +5118,9 @@ class RigQ {
       let qi = qA[i];
       // giro: depois de uma volta (armada, meia-lua: termina em 2π/4π) volta pelo caminho mais curto. Sem isto, com o alvo
       // de volta a 0, a junta desenrolava a volta inteira ao contrário. Durante o golpe o alvo passa de π e nada muda
-      if (i === I_GIRO && alvoN >= -Math.PI && alvoN <= Math.PI && Math.abs(alvoN - qi) > Math.PI) {
+      if (DA_VOLTA[i] && alvoN >= -Math.PI && alvoN <= Math.PI && Math.abs(alvoN - qi) > Math.PI) {
         qi -= 2 * Math.PI * Math.round((qi - alvoN) / (2 * Math.PI)); qA[i] = qi; }
-      if (!dt || i === I_GIRO || Math.abs(alvoN - qi) > 2.5) { qA[i] = qi + (alvoN - qi) * k; vA[i] = 0; }
+      if (!dt || DA_VOLTA[i] || Math.abs(alvoN - qi) > 2.5) { qA[i] = qi + (alvoN - qi) * k; vA[i] = 0; }
       else { let vi = vA[i], qs = qi; for (let s = 0; s < ns; s++) { vi += (w * w * (alvoN - qs) - amort * vi) * h; qs += vi * h; } vA[i] = vi; qA[i] = qs; }
       q[n] = qA[i];
     }
@@ -5118,26 +5166,28 @@ class RigQ {
     const q = this.q, R = QR, A = this.alvoQ, Wm = this.mundoQ, O = this.ossos, cod = this.codigo, rep = this.alvoRepouso, precisa = this.precisaMundo;
     // rotações do Rig (espaço do corpo antigo): quadril e tronco
     qEuler(R.rq, 0, q.giro, 0);
-    qEuler(R.rtl, 0, q.ty, -q.inc); R.rt.copy(R.rq).multiply(R.rtl);
+    qEuler(R.rtl, -q.lat, q.ty, -q.inc); R.rt.copy(R.rq).multiply(R.rtl);
     // percorre em ordem (pai antes do filho): ossos mapeados recebem a pose; os outros ficam no repouso (dedos: punho) e herdam
     for (let k = 0; k < O.length; k++) {
       switch (cod[k]) {
-        case 1: this.definir(k, R.rq); break;                                                              // pelve
+        case 1: this.definir(k, q.lat || q.bac ? R.qq.copy(R.rq).multiply(qEuler(R.q2, -q.lat * 0.6, 0, q.bac)) : R.rq); break;                                                              // pelve
         case 2: this.definir(k, R.qq.copy(R.rq).multiply(R.q2.copy(R.id).slerp(R.rtl, 0.35))); break;      // spine_01
         case 3: this.definir(k, R.qq.copy(R.rq).multiply(R.q2.copy(R.id).slerp(R.rtl, 0.7))); break;       // spine_02
         case 4: this.definir(k, R.rt); break;                                                              // spine_03, clavículas
-        case 5: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, 0, 0, q.cab * 0.4))); break;         // pescoço
-        case 6: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, 0, 0, q.cab))); break;               // cabeça
+        case 5: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, 0, q.vir * 0.4, q.cab * 0.4))); break;         // pescoço
+        case 6: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, 0, q.vir, q.cab))); break;               // cabeça
         case 7: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, -q.abF, 0, q.aF)).multiply(this.qTorF)); break;           // braço da frente
         case 8: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, -q.abF, 0, q.aF)).multiply(this.qTorF).multiply(qEuler(R.q3, 0, 0, q.eF))); break;
         case 9: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, q.abB, 0, q.aB)).multiply(this.qTorB)); break;   // braço de trás (qTorB: torção da pose, ex.: mão na cintura)
         case 10: this.definir(k, R.qq.copy(R.rt).multiply(qEuler(R.q2, q.abB, 0, q.aB)).multiply(this.qTorB).multiply(qEuler(R.q3, 0, 0, q.eB))); break;
         case 11: this.definir(k, R.qq.copy(R.rq).multiply(qEuler(R.q2, -q.abPF, 0, q.pF))); break;         // perna da frente
-        case 12: this.definir(k, R.qq.copy(R.rq).multiply(qEuler(R.q2, -q.abPF, 0, q.pF)).multiply(qEuler(R.q3, 0, 0, q.jF))); break;
+        case 12: this.definir(k, R.canF.copy(R.rq).multiply(qEuler(R.q2, -q.abPF, 0, q.pF)).multiply(qEuler(R.q3, 0, 0, q.jF))); break;
         case 13: this.definir(k, R.qq.copy(R.rq).multiply(qEuler(R.q2, q.abPB, 0, q.pB))); break;         // perna de trás
-        case 14: this.definir(k, R.qq.copy(R.rq).multiply(qEuler(R.q2, q.abPB, 0, q.pB)).multiply(qEuler(R.q3, 0, 0, q.jB))); break;
-        case 15: this.definir(k, qEuler(R.qq, 0, -0.12, 0)); break;                                        // pés retos no chão
-        case 16: this.definir(k, qEuler(R.qq, 0, 0.12, 0)); break;
+        case 14: this.definir(k, R.canB.copy(R.rq).multiply(qEuler(R.q2, q.abPB, 0, q.pB)).multiply(qEuler(R.q3, 0, 0, q.jB))); break;
+        case 15: qEuler(R.qq, 0, -0.12 + q.yF, q.tF); if (q.soF > 0.001) R.qq.slerp(R.canF.multiply(qEuler(R.q2, 0, 0, q.tF)), Math.min(1, q.soF)); this.definir(k, R.qq); break;                                        // pés retos no chão
+        case 16: qEuler(R.qq, 0, 0.12 + q.yB, q.tB); if (q.soB > 0.001) R.qq.slerp(R.canB.multiply(qEuler(R.q2, 0, 0, q.tB)), Math.min(1, q.soB)); this.definir(k, R.qq); break;   // no ar (so): preso à canela pelo tornozelo
+        case 17: A[k].setFromAxisAngle(this.eixoDedos[k], q.dF).multiply(rep[k]); break;                    // dedos do pé
+        case 18: A[k].setFromAxisAngle(this.eixoDedos[k], q.dB).multiply(rep[k]); break;
         default: { const lm = this.ladoMao[k], mao = lm === 1 ? this.maoF : lm === 2 ? this.maoB : 0;   // dedos: punho ou uma das Q_MAOS
           A[k].copy(mao ? (this.repMao[mao] || this.repMao[1])[k] : rep[k]); if (precisa[k]) { const p = this.pai[k]; Wm[k].copy(p >= 0 ? Wm[p] : this.qBase).multiply(A[k]); } }   // dedos: só o punho, sem conta de mundo
       }
@@ -5298,7 +5348,7 @@ class Lutador {
   mudar(e) { this.estado = e; this.t = 0; }
   atingivel() { return !this.morto && this.inv <= 0 && !EST_SEM_DEFESA.has(this.estado); }
   atacar(nome) {
-    this.golpeNome = nome; this.golpe = DB.golpes[nome]; this.acertou.clear(); this.mudar('golpe'); this.somFeito = false; this.freou = false;
+    this.golpeNome = nome; this.golpe = DB.golpes[nome]; this.acertou.clear(); this.mudar('golpe'); this.somFeito = false; this.freou = false; this.fila = null;
     if (this.golpe.salto) {
       // o voo dura 2·vy/GRAV (o bote, de vy 7, voava 0,47 s, mas a conta usava 0,75 s: o cão avançava só 60% do caminho).
       // Bípede (voadora): pousa ~0,7 m antes do alvo — o pé acerta na descida, sem cair dentro dele. Cão: bote até o
@@ -5328,10 +5378,10 @@ class Lutador {
     this.hp = Math.max(0, this.hp - dano);
     this.rig.piscar(this.time === 'heroi' ? 0xff2200 : 0x9a6a34, 0.13);   // clarão quente: o branco cobria as cores e o inimigo virava estátua cinza
     if (this.time === 'heroi') vibrar(this.idx, g.forte ? 0.85 : 0.45, g.forte ? 240 : 120);   // controle treme ao apanhar
-    const px = this.x - dir * this.raio * 0.6, py = this.y + this.altura * 0.62;
+    const px = this.x - dir * this.raio * 0.6, py = this.y + this.altura * (g.alt != null ? g.alt * ALTURA_VISTA : 0.62);   // a faísca sai onde o pé (ou a mão) pega
     Efeitos.faisca(px, py, this.z + 0.3, g.forte); Efeitos.lascas(px, py, this.z + 0.32, dir, g.forte);
     Efeitos.pancada(px, py + 0.5, this.z + 0.4, g.forte ? pick(['POW!', 'BAM!', 'CRAU!']) : pick(['PÁ!', 'TUM!', 'PAF!']), g.forte ? '#ff5a2a' : '#ffd21f');
-    Som.play(g.forte ? 'hitForte' : 'hit');
+    Som.play(g.forte ? 'hitForte' : g.som === 'chute' ? 'hitChute' : 'hit');
     Jogo.hitstop = g.forte ? 0.09 : 0.05;
     Jogo.vitima = this;                                  // treme no lugar enquanto o tempo está parado (só o desenho)
     if (g.forte) { Jogo.tremer(0.18); Jogo.coice = dir * 0.2; }
@@ -5347,8 +5397,8 @@ class Lutador {
     this.golpe = null; this.voadora = false;
     if (this.y > 0.05) { this.derrubar(dir, 2.5); return true; }
     this.mudar('dor'); this.dorMax = (g.atord || 0.3) * (this.chefe ? 0.6 : 1); this.vx = dir * (g.emp || 1) * 2; this.face = -dir;
-    // chute pega no corpo (dobra para a frente); soco pega na cabeça (cabeça vai para trás)
-    this.dorNoCorpo = /chute|ponteira|martelo|bencao|rasteira/.test(g.pose || '');
+    // chute pega no corpo (dobra para a frente); soco e chute alto pegam na cabeça (cabeça vai para trás)
+    this.dorNoCorpo = g.alt != null ? g.alt < 0.75 : /chute|ponteira|martelo|bencao|rasteira/.test(g.pose || '');
     return true;
   }
   testarGolpe(g) {
@@ -5405,10 +5455,10 @@ class Lutador {
     if (this.estado === 'caindo') {
       this.mudar('caido'); this.vx *= 0.3; Som.play('chao'); Efeitos.poeira(this.x, this.z, 1.3); Jogo.tremer(0.08);
     } else if (this.estado === 'golpe' && this.golpe && this.golpe.salto) {   // bípede amortece o pouso (como depois da voadora)
-      this.mudar(this.quadrupede ? 'parado' : 'aterrissa'); this.golpe = null; this.vx = 0; this.vz = 0; Efeitos.poeira(this.x, this.z, 0.7); }
+      this.mudar(this.quadrupede ? 'parado' : 'aterrissa'); if (this.rig.pisar) this.rig.pisar(); this.golpe = null; this.vx = 0; this.vz = 0; Efeitos.poeira(this.x, this.z, 0.7); }
     else if (this.estado === 'golpe' && this.golpe && this.golpe.pisao) {   // a onda sai no impacto; o corpo amassa no pouso
       this.onda(); this.fasePisao = 2; this.t = 0; this.vx = 0; this.vz = 0; }
-    else if (this.estado === 'pulo') { this.mudar(this.voadora ? 'aterrissa' : 'parado'); this.voadora = false; Efeitos.poeira(this.x, this.z, 0.5); }
+    else if (this.estado === 'pulo') { this.mudar(this.voadora ? 'aterrissa' : 'parado'); if (this.rig.pisar) this.rig.pisar(); this.voadora = false; Efeitos.poeira(this.x, this.z, 0.5); }
   }
   onda() {
     Som.play('tremor'); Jogo.tremer(0.5); Efeitos.onda(this.x, this.z);
@@ -5622,8 +5672,10 @@ class Heroi extends Lutador {
     if (this.estado === 'fora' || this.estado === 'vitoria') { this.animar(dt); return; }
     const dx = (c.held.right ? 1 : 0) - (c.held.left ? 1 : 0), dz = (c.held.down ? 1 : 0) - (c.held.up ? 1 : 0);
     // emenda o combo: depois da janela de impacto, soco ou chute continua a sequência (se acertou)
+    // botão apertado cedo (no meio do golpe) fica guardado em fila até a hora de emendar; vale o último apertado
+    if (this.estado === 'golpe' && (c.buffer.atk > 0 || c.buffer.chute > 0)) this.fila = (c.buffer.atk || 0) >= (c.buffer.chute || 0) ? 'S' : 'C';
     if (this.estado === 'golpe' && this.golpe && !this.golpe.ambos && !this.golpe.usaArma && !this.golpe.arremessaArma && this.t >= this.golpe.fim && this.ultimoAcertou) {
-      const t = c.buffer.atk > 0 ? 'S' : c.buffer.chute > 0 ? 'C' : null;
+      const t = this.fila;
       if (t && this.def.combos[this.seq + t]) { c.buffer.atk = c.buffer.chute = 0; this.golpeDoCombo(t); }
     }
     if (!this.estadoComum(tdt)) {
@@ -6166,7 +6218,8 @@ const Efeitos = {
   rastro(l, g) {
     if (g.ambos) { this.anel(l.x, l.z, 0xfff3d0, g.larg * 0.9, 0.24, l.y + l.altura * 0.5, 0.55); return; }
     const [s, fila] = this.sprite(texRastro(l.face), 0xffffff), x = l.x + l.face * g.alc * l.esc * 0.62, dir = l.face;
-    s.position.set(x, l.y + l.altura * 0.62, l.z + 0.2);
+    s.position.set(x, l.y + l.altura * (g.alt != null ? g.alt * ALTURA_VISTA : 0.62), l.z + 0.2);
+    if (g.alt > 0.75) s.material.rotation = 0.45 * dir;   // chute alto: a meia-lua acompanha a perna que sobe
     this.add(s, 0.16, (e, k) => { const q = 1.1 + k * 0.5; s.scale.set(q * 0.8, q, 1); s.position.x = x + dir * k * 0.35; s.material.opacity = 0.75 * (1 - k); }, fila);
   },
   // letreiro (POW!, +COXINHA...): os sprites de texto dividem uma reserva só e trocam a textura
@@ -6768,28 +6821,34 @@ const Jogo = {
 //  aereo: golpe no ar · salto: pula em cima do alvo · pisao: pula e cria onda de choque
 //  projetil: arremessa (coco) · preparo: pisca antes (aviso ao jogador)
 //  passo: o corpo avança junto com o golpe (dá peso ao soco/chute)
+//  alt: altura do acerto no alvo (0 pé, 1 cabeça): faíscas, rastro e se dói no corpo ou na cabeça · som: som do golpe no ar
 // ============================================================
 Object.assign(DB.golpes, {
   // ---- heróis ----
   jab:       { pose: 'jab', dur: 0.25, ini: 0.06, fim: 0.13, alc: 0.95, larg: 0.45, dano: 5, atord: 0.32, emp: 1.0, passo: 1.4 },
   jab2:      { pose: 'jab2', dur: 0.25, ini: 0.06, fim: 0.13, alc: 0.95, larg: 0.45, dano: 5, atord: 0.32, emp: 1.0, passo: 1.8 },
   gancho:    { pose: 'gancho', dur: 0.32, ini: 0.09, fim: 0.17, alc: 1.0, larg: 0.5, dano: 7, atord: 0.38, emp: 1.6, passo: 1.2 },
-  chute:     { pose: 'chute', dur: 0.48, ini: 0.13, fim: 0.25, alc: 1.3, larg: 0.6, dano: 10, derruba: true, emp: 5, forte: true, passo: 0.8 },
-  voadora:   { pose: 'voadora', alc: 0.9, larg: 0.6, dano: 11, derruba: true, emp: 5, forte: true, aereo: true },
+  chute:     { pose: 'chute', dur: 0.48, ini: 0.13, fim: 0.25, alc: 1.3, larg: 0.6, dano: 10, derruba: true, emp: 5, forte: true, passo: 0.8, alt: 0.86, som: 'chute' },
+  voadora:   { pose: 'voadora', alc: 0.9, larg: 0.6, dano: 11, derruba: true, emp: 5, forte: true, aereo: true, som: 'chute' },
   // chutes de capoeira (botão de chute e combos)
-  ponteira:  { pose: 'ponteira', dur: 0.4, ini: 0.12, fim: 0.22, alc: 1.2, larg: 0.5, dano: 6, atord: 0.34, emp: 1.4, passo: 1.0 },
-  martelo:   { pose: 'martelo', dur: 0.56, ini: 0.2, fim: 0.32, alc: 1.3, larg: 0.6, dano: 11, derruba: true, emp: 5, forte: true, passo: 0.6 },
-  martelo1:  { pose: 'martelo', dur: 0.5, ini: 0.18, fim: 0.29, alc: 1.3, larg: 0.6, dano: 8, atord: 0.42, emp: 2, passo: 0.6 },                       // 1º chute: martelo da perna da frente (não derruba, emenda)
-  martelo2:  { pose: 'marteloB', dur: 0.6, ini: 0.22, fim: 0.34, alc: 1.35, larg: 0.65, dano: 12, derruba: true, emp: 6, forte: true, passo: 0.8 },  // 2º chute: martelo com a perna de trás, derruba
-  bencao:    { pose: 'bencao', dur: 0.46, ini: 0.14, fim: 0.24, alc: 1.35, larg: 0.6, dano: 10, derruba: true, emp: 7, forte: true, passo: 1.2 },
+  ponteira:  { pose: 'ponteira', dur: 0.4, ini: 0.12, fim: 0.22, alc: 1.2, larg: 0.5, dano: 6, atord: 0.34, emp: 1.4, passo: 1.0, alt: 0.6, som: 'chute' },
+  martelo:   { pose: 'martelo', dur: 0.56, ini: 0.2, fim: 0.32, alc: 1.3, larg: 0.6, dano: 11, derruba: true, emp: 5, forte: true, passo: 0.6, alt: 0.68, som: 'chute' },
+  martelo1:  { pose: 'martelo', dur: 0.5, ini: 0.18, fim: 0.29, alc: 1.3, larg: 0.6, dano: 8, atord: 0.42, emp: 2, passo: 0.6, alt: 0.68, som: 'chute' },                       // 1º chute: martelo da perna da frente (não derruba, emenda)
+  martelo2:  { pose: 'marteloB', dur: 0.6, ini: 0.22, fim: 0.34, alc: 1.35, larg: 0.65, dano: 12, derruba: true, emp: 6, forte: true, passo: 0.8, alt: 0.86, som: 'chute' },  // martelo alto com a perna de trás, derruba
+  martelo3:  { pose: 'marteloB', dur: 0.5, ini: 0.18, fim: 0.29, alc: 1.3, larg: 0.6, dano: 8, atord: 0.42, emp: 2, passo: 0.8, alt: 0.86, som: 'chute' },   // martelo1 com a outra perna (emenda)
+  chuteBaixo:{ pose: 'chuteBaixo', dur: 0.4, ini: 0.12, fim: 0.22, alc: 1.1, larg: 0.5, dano: 6, atord: 0.42, emp: 0.8, passo: 1.0, alt: 0.3, som: 'chute' },
+  queixada:  { pose: 'queixada', dur: 0.58, ini: 0.2, fim: 0.33, alc: 1.3, larg: 0.65, dano: 12, derruba: true, emp: 6, forte: true, passo: 0.8, alt: 0.86, som: 'chute' },
+  joelhada:  { pose: 'joelhada', dur: 0.34, ini: 0.1, fim: 0.19, alc: 0.7, larg: 0.5, dano: 8, atord: 0.45, emp: 0.6, passo: 3.2, alt: 0.6 },
+  bencao:    { pose: 'bencao', dur: 0.46, ini: 0.14, fim: 0.24, alc: 1.35, larg: 0.6, dano: 10, derruba: true, emp: 7, forte: true, passo: 1.2, alt: 0.62, som: 'chute' },
   cotovelada:{ pose: 'cotovelada', dur: 0.3, ini: 0.08, fim: 0.16, alc: 0.8, larg: 0.5, dano: 7, atord: 0.4, emp: 1.6, passo: 1.5 },
   galopante: { pose: 'galopante', dur: 0.42, ini: 0.13, fim: 0.21, alc: 1.0, larg: 0.6, dano: 10, derruba: true, emp: 4, forte: true, passo: 1.2 },
   // carreira: ataque correndo (dois toques na direção + soco ou chute) — bênção voando para a frente
-  carreira:  { pose: 'bencao', dur: 0.55, ini: 0.1, fim: 0.36, alc: 1.25, larg: 0.6, dano: 12, derruba: true, emp: 7, forte: true, avanco: 7 },
+  carreira:  { pose: 'bencao', dur: 0.55, ini: 0.1, fim: 0.36, alc: 1.25, larg: 0.6, dano: 12, derruba: true, emp: 7, forte: true, avanco: 7, alt: 0.62, som: 'chute' },
   meialua:   { pose: 'meialua', dur: 0.72, ini: 0.12, fim: 0.58, alc: 0, larg: 1.8, dano: 16, derruba: true, emp: 6, ambos: true, forte: true },
   // wrestling (Hanz): antebraço e marretada com as duas mãos
   antebraco: { pose: 'antebraco', dur: 0.34, ini: 0.1, fim: 0.18, alc: 0.75, larg: 0.55, dano: 9, atord: 0.45, emp: 2.2, passo: 1.4 },
   marretada: { pose: 'marretada', dur: 0.55, ini: 0.22, fim: 0.32, alc: 1.0, larg: 0.45, dano: 14, derruba: true, emp: 6, forte: true, passo: 0.8 },
+  botinada:  { pose: 'botinada', dur: 0.55, ini: 0.2, fim: 0.31, alc: 1.2, larg: 0.5, dano: 13, derruba: true, emp: 7, forte: true, passo: 1.4, alt: 0.8, som: 'chute' },
   // especiais de cada herói (botão L)
   giratorio:     { pose: 'armada', dur: 0.66, ini: 0.16, fim: 0.5, alc: 0, larg: 1.8, dano: 15, derruba: true, emp: 6, ambos: true, forte: true },                // Dandara: chute giratório
   arremetida:    { pose: 'investida', dur: 0.85, ini: 0.15, fim: 0.7, alc: 0.8, larg: 0.8, dano: 18, derruba: true, emp: 8, forte: true, avanco: 9.5 },      // Hanz: arremetida de ombro
@@ -6828,31 +6887,38 @@ Object.assign(DB.golpes, {
 // A sequência só continua se o golpe anterior acertou; golpes que derrubam fecham o combo.
 const COMBOS_CAPOEIRA = {
   S: 'jab', SS: 'jab2', SSS: 'gancho', SSSS: 'chute',       // soco, soco, soco, chute (o clássico)
-  C: 'martelo1', CC: 'martelo2',                             // chute, chute: martelo com uma perna e depois com a outra (derruba)
+  C: 'martelo1', CC: 'martelo3', CCC: 'queixada',            // chute, chute, chute: martelo com uma perna, com a outra e a queixada (derruba)
   SC: 'martelo1', SCC: 'bencao',                             // soco, chute, chute: termina com a bênção
+  SCS: 'cotovelada', SCSC: 'queixada', SCSS: 'galopante',    // alternando soco e chute
   SSC: 'martelo', SSSC: 'bencao',                            // socos emendando em chute
-  CS: 'cotovelada', CSS: 'galopante'                         // chute, soco, soco: termina com a galopante
+  CS: 'cotovelada', CSS: 'galopante', CSC: 'queixada',       // chute, soco, soco: termina com a galopante
+  CCS: 'galopante'
 };
-// kickboxing: chute frontal, chutes circulares e o chute alto da perna de trás
+// kickboxing: chute frontal, chute baixo, joelhada, chutes circulares e o chute alto da perna de trás
 const COMBOS_KICKBOXING = {
   S: 'jab', SS: 'jab2', SSS: 'gancho', SSSS: 'martelo2',
   C: 'ponteira', CC: 'martelo1', CCC: 'martelo2',
-  SC: 'martelo1', SCC: 'martelo2', SSC: 'martelo', SSSC: 'martelo2',
-  CS: 'jab2', CSS: 'gancho', CSSC: 'martelo2'
+  CCS: 'joelhada', CCSC: 'martelo2',
+  SC: 'martelo1', SCC: 'martelo2', SCS: 'joelhada', SCSC: 'martelo2',
+  SSC: 'chuteBaixo', SSCC: 'martelo2', SSCS: 'joelhada', SSCSC: 'martelo2',   // jab, direto, chute baixo: o clássico da academia
+  SSSC: 'martelo2',
+  CS: 'jab2', CSS: 'gancho', CSSC: 'martelo2', CSC: 'martelo'
 };
-// wrestling: pouca variedade, muito peso — antebraço e marretada com as duas mãos
+// wrestling: pouca variedade, muito peso — antebraço, botinada e marretada com as duas mãos
 const COMBOS_LUTA_LIVRE = {
   S: 'jab', SS: 'jab2', SSS: 'antebraco', SSSS: 'marretada',
   C: 'ponteira', CC: 'marretada',
-  SC: 'ponteira', SCC: 'marretada', SSC: 'marretada',
-  CS: 'antebraco', CSS: 'marretada'
+  SC: 'ponteira', SCC: 'marretada', SCS: 'antebraco', SCSS: 'marretada', SCSC: 'botinada',
+  SSC: 'botinada', SSSC: 'botinada',                         // soco emendando na sola da bota
+  CS: 'antebraco', CSS: 'marretada', CSC: 'botinada'
 };
 // Enzo: o básico bem feito; o forte dele é o drone
 const COMBOS_BASICO = {
   S: 'jab', SS: 'jab2', SSS: 'gancho', SSSS: 'chute',
   C: 'ponteira', CC: 'chute',
-  SC: 'ponteira', SCC: 'chute', SSC: 'chute',
-  CS: 'jab', CSS: 'gancho', CSSS: 'chute'
+  SC: 'ponteira', SCC: 'chute', SCS: 'gancho', SCSC: 'chute',
+  SSC: 'chuteBaixo', SSCC: 'chute', SSSC: 'chute',
+  CS: 'jab', CSS: 'gancho', CSSS: 'chute', CSSC: 'chute', CSC: 'chute'
 };
 Object.assign(DB.herois, {
   dandara: {
